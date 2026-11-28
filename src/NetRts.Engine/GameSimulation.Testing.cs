@@ -19,6 +19,9 @@ public sealed partial class GameSimulation
         return deposit.Id;
     }
 
+    /// <summary>The pathfinder's work so far: tiles searched, and full-map region labelings.</summary>
+    internal (long TilesSearched, int Relabels) PathWork => (_paths.TilesSearched, _paths.Relabels);
+
     internal void SetResources(int slot, int amount) => _players[slot].Resources = amount;
 
     internal int Resources(int slot) => _players[slot].Resources;

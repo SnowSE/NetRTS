@@ -60,6 +60,12 @@ internal sealed class PathSearch(int width, int height, bool[] blocked)
 
     public void BlockedChanged() => _regionsStale = true;
 
+    /// <summary>Tiles searched so far, over every <see cref="Find"/>: the work, counted the same on any machine.</summary>
+    public long TilesSearched { get; private set; }
+
+    /// <summary>How many times the regions were labeled again (each one a pass over the whole map).</summary>
+    public int Relabels { get; private set; }
+
     /// <summary>
     /// Whether any tile reachable from <paramref name="start"/> is nearer the goal than it is: exactly when
     /// <see cref="Find"/> returns a path, since the search ends on the nearest tile it reaches and the start
@@ -137,6 +143,7 @@ internal sealed class PathSearch(int width, int height, bool[] blocked)
         }
 
         _regionsStale = false;
+        Relabels++;
     }
 
     /// <summary>Pathfinder.Neighbors' rule: onto a passable tile, without cutting the corner of a blocked one.</summary>
@@ -191,6 +198,7 @@ internal sealed class PathSearch(int width, int height, bool[] blocked)
                 continue; // stale queue entry
             }
 
+            TilesSearched++;
             var (x, y) = (current % width, current / width);
             var h = priority.H;
             if (h < bestH || (h == bestH && g < bestCost))
