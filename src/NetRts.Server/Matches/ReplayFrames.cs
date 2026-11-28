@@ -15,6 +15,7 @@ public sealed record RecordedFrames(int ChunkTicks, IReadOnlyList<byte[]> Chunks
 /// <summary>
 /// Collects one spectator frame per tick while a match runs, compressing every
 /// <see cref="ChunkTicks"/> frames as they fill so only the current chunk is held uncompressed.
+/// A full chunk is compressed on the thread pool, so the match host's lock isn't held while it is.
 /// Not thread safe: the match host calls it under its lock.
 /// </summary>
 public sealed class ReplayFrameRecorder
@@ -27,7 +28,7 @@ public sealed class ReplayFrameRecorder
     private const int Quality = 9;
     private const int Window = 22;
 
-    private readonly List<byte[]> _chunks = [];
+    private readonly List<Task<byte[]>> _chunks = []; // in order; each finishes compressing on its own
     private readonly List<GameEventDto> _events = [];
     private readonly MemoryStream _current = new();
     private int _framesInCurrent;
@@ -58,9 +59,20 @@ public sealed class ReplayFrameRecorder
         _lastEventsCount = frame.Events.Count;
     }
 
+    /// <summary>
+    /// Seals the frames. The last chunk is compressed here; earlier ones finished on the thread pool
+    /// long ago, unless the match ended just after one filled.
+    /// </summary>
     public RecordedFrames Finish(Guid matchId, MapDto map, string rulesVersion, bool rebuilt = false)
     {
-        Flush();
+        if (_framesInCurrent > 0)
+        {
+            _chunks.Add(Task.FromResult(Compress(_current.GetBuffer().AsSpan(0, (int)_current.Length))));
+            _current.SetLength(0);
+            _framesInCurrent = 0;
+        }
+
+        var chunks = _chunks.Select(c => c.GetAwaiter().GetResult()).ToList();
         var manifest = new ReplayFramesDto
         {
             MatchId = matchId,
@@ -72,18 +84,15 @@ public sealed class ReplayFrameRecorder
             Map = map,
             Events = _events,
         };
-        return new RecordedFrames(ChunkTicks, _chunks.ToList(), _lastTick, rulesVersion, rebuilt,
+        return new RecordedFrames(ChunkTicks, chunks, _lastTick, rulesVersion, rebuilt,
             Compress(JsonSerializer.SerializeToUtf8Bytes(manifest, NetRtsClient.JsonOptions)));
     }
 
+    /// <summary>Hands a full chunk to the thread pool to compress.</summary>
     private void Flush()
     {
-        if (_framesInCurrent == 0)
-        {
-            return;
-        }
-
-        _chunks.Add(Compress(_current.GetBuffer().AsSpan(0, (int)_current.Length)));
+        var frames = _current.ToArray();
+        _chunks.Add(Task.Run(() => Compress(frames)));
         _current.SetLength(0);
         _framesInCurrent = 0;
     }
