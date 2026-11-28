@@ -33,7 +33,8 @@ public sealed record Seat(Guid PlayerId, string Name, bool IsHouseBot, bool Veri
 /// <summary>
 /// Owns one match: its seats while waiting, then the simulation, its tick loop and any house bots.
 /// Every touch of the simulation happens under <see cref="_gate"/>, so API requests and the tick
-/// loop never see half-applied state.
+/// loop never see half-applied state. The server-played bots think between two holds of it (see
+/// <see cref="Advance"/>), so a request never waits on a bot.
 /// </summary>
 public sealed class MatchHost
 {
@@ -46,6 +47,7 @@ public sealed class MatchHost
     public static readonly TimeSpan MaxPause = TimeSpan.FromMinutes(5);
 
     private readonly object _gate = new();
+    private readonly object _ticking = new(); // one tick at a time; taken before _gate, never while holding it
     private readonly List<Seat> _seats = [];
     private readonly List<IBotStrategy?> _seatBots = []; // parallel to _seats; non-null for bots the server plays (house bots, Block Bots)
     private readonly List<StartKit?> _seatKits = [];      // parallel to _seats; the pick-up game's start kits
@@ -394,28 +396,51 @@ public sealed class MatchHost
     public void Stop() => _stop.Cancel();
 
     /// <summary>Runs <paramref name="ticks"/> ticks immediately (tests and the tick loop both use this).</summary>
+    /// <remarks>
+    /// A tick reads what each server-played bot sees under the lock, lets the bots think without it (so
+    /// API requests aren't held up by them), then takes it again to submit their orders in seat order
+    /// and step. <see cref="_ticking"/> keeps a second tick from starting in between. All the views are
+    /// taken before any bot submits; that sees the same as taking them one bot at a time, because
+    /// submitting only queues a player's own orders, which no other player can see.
+    /// </remarks>
     public void Advance(int ticks = 1)
     {
         var finished = false;
         for (var i = 0; i < ticks && !finished; i++)
         {
-            lock (_gate)
+            lock (_ticking)
             {
-                if (_sim is null || _sim.Status != MatchStatus.Active)
+                long started;
+                List<BotTurn> turns;
+                lock (_gate)
                 {
-                    return;
+                    if (_sim is null || _sim.Status != MatchStatus.Active)
+                    {
+                        return;
+                    }
+
+                    started = Stopwatch.GetTimestamp();
+                    turns = ServerBotViews();
                 }
 
-                var started = Stopwatch.GetTimestamp();
-                RunServerBots();
-                _sim.Step();
-                RecordFrame();
-                _lastTickAt = DateTime.UtcNow;
-                _metrics.TickRan(Stopwatch.GetElapsedTime(started), _tickIntervalMs);
-                if (_sim.Status == MatchStatus.Completed)
+                ThinkServerBots(turns);
+                lock (_gate)
                 {
-                    CompletedAt = DateTime.UtcNow;
-                    finished = true;
+                    if (_sim.Status != MatchStatus.Active)
+                    {
+                        return; // a surrender ended it while the bots were thinking
+                    }
+
+                    SubmitServerBots(turns);
+                    _sim.Step();
+                    RecordFrame();
+                    _lastTickAt = DateTime.UtcNow;
+                    _metrics.TickRan(Stopwatch.GetElapsedTime(started), _tickIntervalMs);
+                    if (_sim.Status == MatchStatus.Completed)
+                    {
+                        CompletedAt = DateTime.UtcNow;
+                        finished = true;
+                    }
                 }
             }
 
@@ -784,8 +809,20 @@ public sealed class MatchHost
         }
     }
 
-    private void RunServerBots()
+    /// <summary>One server-played bot's part of a tick: what it sees, then what it decided (null if it failed).</summary>
+    private sealed class BotTurn(int slot, IBotStrategy bot, string kind, BotContext context)
     {
+        public int Slot { get; } = slot;
+        public IBotStrategy Bot { get; } = bot;
+        public string Kind { get; } = kind;
+        public BotContext Context { get; } = context;
+        public IReadOnlyList<CommandRequest>? Commands { get; set; }
+    }
+
+    /// <summary>What each server-played bot sees this tick. Call under the lock.</summary>
+    private List<BotTurn> ServerBotViews()
+    {
+        var turns = new List<BotTurn>();
         for (var slot = 0; slot < _seatBots.Count; slot++)
         {
             if (_seatBots[slot] is not { } bot)
@@ -793,23 +830,66 @@ public sealed class MatchHost
                 continue;
             }
 
+            // Tag failures with the kind of bot, never a player's name: a Block Bot is named after its player.
+            var kind = _seats[slot].IsHouseBot ? bot.Name : "block-bot";
             try
             {
-                var commands = bot.Decide(new BotContext(_sim!.GetPlayerView(slot), _map!, RulesDto));
-                var boosted = ServerBotBoosted(slot, bot);
+                turns.Add(new BotTurn(slot, bot, kind, new BotContext(_sim!.GetPlayerView(slot), _map!, RulesDto)));
+            }
+            catch (Exception ex)
+            {
+                ServerBotFailed(kind, ex);
+            }
+        }
+
+        return turns;
+    }
+
+    /// <summary>The bots decide, without the lock: each reads only its own view and its own memory.</summary>
+    private void ThinkServerBots(List<BotTurn> turns)
+    {
+        foreach (var turn in turns)
+        {
+            try
+            {
+                turn.Commands = turn.Bot.Decide(turn.Context);
+            }
+            catch (Exception ex)
+            {
+                ServerBotFailed(turn.Kind, ex);
+            }
+        }
+    }
+
+    /// <summary>Queues the bots' orders in seat order. Call under the lock.</summary>
+    private void SubmitServerBots(List<BotTurn> turns)
+    {
+        foreach (var turn in turns)
+        {
+            if (turn.Commands is not { } commands)
+            {
+                continue;
+            }
+
+            try
+            {
+                var boosted = ServerBotBoosted(turn.Slot, turn.Bot);
                 if (commands.Count > 0)
                 {
-                    _sim.Submit(slot, commands.Take(_sim.Config.MaxCommandsPerSubmit).ToList(), boosted);
+                    _sim!.Submit(turn.Slot, commands.Take(_sim.Config.MaxCommandsPerSubmit).ToList(), boosted);
                 }
             }
             catch (Exception ex)
             {
-                // Tag the metric with the kind of bot, never a player's name: a Block Bot is named after its player.
-                var kind = _seats[slot].IsHouseBot ? bot.Name : "block-bot";
-                _logger.LogWarning(ex, "Server-played bot {Bot} failed in match {MatchId}", kind, Id);
-                _metrics.ServerBotFailed(kind);
+                ServerBotFailed(turn.Kind, ex);
             }
         }
+    }
+
+    private void ServerBotFailed(string kind, Exception ex)
+    {
+        _logger.LogWarning(ex, "Server-played bot {Bot} failed in match {MatchId}", kind, Id);
+        _metrics.ServerBotFailed(kind);
     }
 
     // The last tick of the serum for server-played bots that took it, by slot.
