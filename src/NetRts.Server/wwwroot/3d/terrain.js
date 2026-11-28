@@ -4,6 +4,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, noise2, hash2, rng, smoothstep, clamp, lerp } from './noise.js';
+import { GroundMarks } from './groundmarks.js';
+import { buildGrass } from './grass.js';
+import { landmarkSites, siteHeight, buildLandmarks } from './landmarks.js';
 
 const MARGIN = 44;          // tiles of scenery beyond each edge of the map
 
@@ -16,8 +19,11 @@ const PAL = {
 };
 
 export class Terrain {
-  /** relief scales the plateaus (1 = full height; lower keeps low camera shots clear). */
-  constructor(map, { relief = 1 } = {}) {
+  /**
+   * relief scales the plateaus (1 = full height; lower keeps low camera shots clear); landmarks puts
+   * Sanpete County's and Snow College's landmarks in the hills around the map (landmarks.js).
+   */
+  constructor(map, { relief = 1, landmarks = false } = {}) {
     this.relief = relief;
     this.map = map;
     this.W = map.width;
@@ -34,15 +40,23 @@ export class Terrain {
     }
     this.seed = seed & 0xffff;
     this.group = new THREE.Group();
+    this.marks = new GroundMarks(this.W, this.H);   // paths worn and ground burned during the match
     this.uniforms = {
+      uMarks: { value: this.marks.texture },
+      uPathCol: { value: C('#8a7356') },
+      uBurnCol: { value: C('#1d1812') },
       uGrid: { value: 0 },
       uMapSize: { value: new THREE.Vector2(this.W, this.H) },
       uVis: { value: null },
       uVisOn: { value: 0 },
       uTime: { value: 0 },
     };
+    this.sites = [];
+    if (landmarks) this.sites = landmarkSites(this.W, this.H, (x, z) => this.heightAt(x, z));
     this.buildGround();
     this.buildScenery();
+    this.grass = buildGrass(this);
+    this.group.add(this.grass);
   }
 
   isRock(tx, ty) {
@@ -85,6 +99,12 @@ export class Terrain {
       const k = smoothstep(0.5, 7, d);
       const ridges = 1 - Math.abs(noise2(x * 0.07, z * 0.07, s + 21) * 2 - 1);
       h += k * Math.pow(d, 1.12) * 0.4 * (0.45 + fbm(x * 0.05, z * 0.05, s + 11) * 0.8 + ridges * 0.45);
+      // Leveled ground for the landmarks, eased in so the map's own edge never moves.
+      for (const site of this.sites) {
+        if (!site.r) continue;
+        const sd = Math.hypot(x - site.x, z - site.z);
+        if (sd < site.r + 2.5) h += (siteHeight(site, sd, h) - h) * smoothstep(0.3, 1.5, d);
+      }
     }
     return h;
   }
@@ -93,7 +113,7 @@ export class Terrain {
   static axis(len, res) {
     const out = [];
     const inner0 = -3, inner1 = len + 3;
-    const outer = 22;
+    const outer = 30;
     for (let i = outer; i >= 1; i--) out.push(inner0 - (MARGIN + inner0) * Math.pow(i / outer, 1.6));
     const n = Math.round((inner1 - inner0) * res);
     for (let i = 0; i <= n; i++) out.push(inner0 + (i / n) * (inner1 - inner0));
@@ -196,6 +216,7 @@ export class Terrain {
         .replace('#include <common>', `#include <common>
           varying vec3 vWorld; varying vec3 vWorldN;
           uniform float uGrid; uniform vec2 uMapSize; uniform sampler2D uVis; uniform float uVisOn; uniform float uTime;
+          uniform sampler2D uMarks; uniform vec3 uPathCol; uniform vec3 uBurnCol;
           float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float vnoise(vec2 p) {
             vec2 i = floor(p), f = fract(p);
@@ -216,6 +237,20 @@ export class Terrain {
             vec2 e = min(p, uMapSize - p);
             float edge = (1.0 - smoothstep(0.0, 0.18, abs(min(e.x, e.y)))) * step(-0.2, min(e.x, e.y));
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.9, 0.6), edge * 0.2);
+            // Fine variation under the vertex colors, on level ground: clumps of greener and yellower grass,
+            // so the valley floor isn't one even sheet.
+            float fine = vnoise(p * 1.7) * 0.6 + vnoise(p * 4.3) * 0.4;
+            float level = smoothstep(0.85, 0.97, normalize(vWorldN).y);
+            diffuseColor.rgb *= mix(1.0, 0.86 + fine * 0.26, level);
+            // Paths worn by marching units, and scorched ground (groundmarks.js).
+            if (inMap > 0.5) {
+              vec2 mk = texture2D(uMarks, p / uMapSize).rg;
+              float n = vnoise(p * 6.0) - 0.5;
+              float worn = smoothstep(0.12, 0.6, mk.r + n * 0.25);
+              diffuseColor.rgb = mix(diffuseColor.rgb, uPathCol * (0.88 + fine * 0.22), worn * 0.85);
+              float burnt = smoothstep(0.08, 0.7, mk.g + n * 0.3);
+              diffuseColor.rgb = mix(diffuseColor.rgb, uBurnCol, burnt * 0.9);
+            }
             // Cloud shadows drifting across the valley.
             vec2 wind = vec2(uTime * 0.35, uTime * 0.2);
             float cloud = vnoise((p + wind) * 0.045) * 0.65 + vnoise((p + wind * 1.4) * 0.11) * 0.35;
@@ -255,6 +290,7 @@ export class Terrain {
         if (far && ((Math.floor(x * 2) | Math.floor(z * 2)) & 1)) continue;
         const jx = x + (R() - 0.5) * 0.5, jz = z + (R() - 0.5) * 0.5;
         const d = this.outside(jx, jz);
+        if (d > 0 && this.nearSite(jx, jz)) continue;
         const h = this.heightAt(jx, jz);
         const c = this.lastCliff;
         const forest = fbm(jx * 0.09, jz * 0.09, this.seed + 61);
@@ -277,6 +313,16 @@ export class Terrain {
       }
     }
     this.group.add(pineForest(pines, R), boulderField(rocks, R), sageBrush(bushes, R));
+    if (this.sites.length) {
+      const { group, tags } = buildLandmarks(this);
+      this.group.add(group);
+      this.landmarkTags = tags;
+    }
+  }
+
+  /** Whether (x, z) is on a landmark's ground (or across the "S"), where the forest keeps clear. */
+  nearSite(x, z) {
+    return this.sites.some((s) => Math.hypot(x - s.x, z - s.z) < (s.onSlope ? 6 : s.r + 2));
   }
 
   /** Visibility rows ('1' seen / '0' fogged) for the fog-of-war overlay, or null to clear it. */
@@ -308,6 +354,7 @@ export class Terrain {
       if (o.material) [].concat(o.material).forEach((m) => { m.map?.dispose(); m.dispose(); });
     });
     this.visTex?.dispose();
+    this.marks.dispose();
   }
 }
 

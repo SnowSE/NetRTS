@@ -370,7 +370,9 @@ export class CameraRig {
         d.spot = { x: spot.x, z: spot.z };
       }
       // A spot can say how far back to sit (a page framing a whole area); otherwise the fight's size decides.
-      this.goal.dist = spot.dist ?? clamp(d.near - 1 + Math.sqrt(spot.size || 1) * d.spread, d.near, d.far);
+      // ...and the camera creeps in a little through each shot, the way a film camera dollies.
+      const push = 1 - 0.14 * clamp((now - d.lastCut) / (d.cutEvery * 1.6), 0, 1);
+      this.goal.dist = spot.dist ?? clamp(d.near - 1 + Math.sqrt(spot.size || 1) * d.spread, d.near, d.far) * push;
     } else if (!d.spot) {
       d.spot = { x: this.terrain.W / 2, z: this.terrain.H / 2 };
       this.goal.dist = Math.max(this.terrain.W, this.terrain.H) * 0.6;

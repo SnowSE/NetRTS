@@ -23,6 +23,7 @@ class ParticlePool {
     this.alpha0 = new Float32Array(MAX_PARTICLES);
     this.rgb = new Float32Array(MAX_PARTICLES * 3);
     this.cool = new Float32Array(MAX_PARTICLES);   // fire cools from yellow to red to smoke
+    this.seed = new Float32Array(MAX_PARTICLES);   // each puff's own shape and turn
     const geo = new THREE.BufferGeometry();
     this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.aCol = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
@@ -30,27 +31,48 @@ class ParticlePool {
     geo.setAttribute('position', this.aPos);
     geo.setAttribute('pcolor', this.aCol);
     geo.setAttribute('psize', this.aSize);
+    this.aSeed = new THREE.BufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('pseed', this.aSeed);
     geo.setDrawRange(0, 0);
     this.material = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 600 } },
       vertexShader: `
-        attribute vec4 pcolor; attribute float psize;
+        attribute vec4 pcolor; attribute float psize; attribute float pseed;
         uniform float uScale;
-        varying vec4 vCol;
+        varying vec4 vCol; varying float vSeed;
         void main() {
-          vCol = pcolor;
+          vCol = pcolor; vSeed = pseed;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp(psize * uScale / max(0.1, -mv.z), 0.0, 400.0);
         }`,
-      fragmentShader: `
-        varying vec4 vCol;
+      fragmentShader: additive ? `
+        varying vec4 vCol; varying float vSeed;
         void main() {
           vec2 p = gl_PointCoord * 2.0 - 1.0;
           float r = dot(p, p);
           if (r > 1.0) discard;
-          float a = ${additive ? 'pow(1.0 - r, 1.6)' : 'smoothstep(1.0, 0.15, r)'};
-          gl_FragColor = vec4(vCol.rgb${additive ? ' * a * vCol.a' : ''}, ${additive ? '1.0' : 'vCol.a * a'});
+          float a = pow(1.0 - r, 1.6);
+          gl_FragColor = vec4(vCol.rgb * a * vCol.a, 1.0);
+        }` : `
+        varying vec4 vCol; varying float vSeed;
+        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vn(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        void main() {
+          // A billowing puff rather than a disc: a lumpy outline, turned its own way, lit from above.
+          vec2 p = gl_PointCoord * 2.0 - 1.0;
+          float c = cos(vSeed), s = sin(vSeed);
+          vec2 q = mat2(c, -s, s, c) * p;
+          float n = vn(q * 2.3 + vSeed) * 0.6 + vn(q * 5.1 - vSeed * 1.7) * 0.4;
+          float r = dot(p, p) + (n - 0.5) * 0.6;
+          if (r > 1.0) discard;
+          float a = smoothstep(1.0, 0.2, r);
+          float light = mix(1.18, 0.7, gl_PointCoord.y) * (0.82 + n * 0.36);
+          gl_FragColor = vec4(vCol.rgb * light, vCol.a * a);
         }`,
       transparent: true,
       depthWrite: false,
@@ -72,6 +94,7 @@ class ParticlePool {
     this.size0[i] = size; this.grow[i] = grow;
     this.grav[i] = gravity; this.drag[i] = drag;
     this.alpha0[i] = alpha; this.cool[i] = cool;
+    this.seed[i] = Math.random() * 60;
   }
 
   update(dt) {
@@ -107,13 +130,14 @@ class ParticlePool {
     this.aPos.needsUpdate = true;
     this.aCol.needsUpdate = true;
     this.aSize.needsUpdate = true;
+    this.aSeed.needsUpdate = true;
   }
 
   move(from, to) {
     for (const [arr, w] of [[this.pos, 3], [this.vel, 3], [this.rgb, 3], [this.col, 4]]) {
       for (let c = 0; c < w; c++) arr[to * w + c] = arr[from * w + c];
     }
-    for (const arr of [this.size, this.life, this.max, this.grow, this.size0, this.grav, this.drag, this.alpha0, this.cool]) arr[to] = arr[from];
+    for (const arr of [this.size, this.life, this.max, this.grow, this.size0, this.grav, this.drag, this.alpha0, this.cool, this.seed]) arr[to] = arr[from];
   }
 
   clear() { this.n = 0; this.geo.setDrawRange(0, 0); }
@@ -161,10 +185,6 @@ export class Effects {
     // Shockwave rings and spawn rings.
     this.rings = [];
     this.ringGeo = new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2);
-
-    // Scorch marks left by destroyed buildings.
-    this.scorchTex = radialTexture([[0, 'rgba(10,8,6,0.85)'], [0.55, 'rgba(25,18,12,0.55)'], [1, 'rgba(0,0,0,0)']]);
-    this.scorches = [];
 
     // One light for explosions, always present so materials never recompile when it fires.
     this.flash = new THREE.PointLight('#ffb070', 0, 9, 1.6);
@@ -281,20 +301,8 @@ export class Effects {
     this.rings.push({ mesh, radius, life, max: life, alpha });
   }
 
-  scorch(p, r) {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * r, 2 * r).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: this.scorchTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-    mesh.position.set(p.x, p.y + 0.02, p.z);
-    mesh.rotation.y = Math.random() * Math.PI;
-    mesh.renderOrder = 1;
-    this.scene.add(mesh);
-    this.scorches.push(mesh);
-    // Siege shells leave a lot of these: past a limit the oldest fade from the record.
-    if (this.scorches.length > 90) {
-      const old = this.scorches.shift();
-      this.scene.remove(old); old.geometry.dispose(); old.material.dispose();
-    }
-  }
+  /** Burned ground, kept for the rest of the match (groundmarks.js). */
+  scorch(p, r) { this.terrain.marks.scorch(p.x, p.z, r * 0.85); }
 
   // ---------------------------------------------------------------- projectiles
 
@@ -558,8 +566,7 @@ export class Effects {
     this.emitters.length = 0;
     this.rings.forEach((r) => { this.scene.remove(r.mesh); r.mesh.material.dispose(); });
     this.rings.length = 0;
-    this.scorches.forEach((s) => { this.scene.remove(s); s.geometry.dispose(); s.material.dispose(); });
-    this.scorches.length = 0;
+    this.terrain.marks.clear();
     this.flash.intensity = 0;
     this.shake = 0;
   }
@@ -572,19 +579,5 @@ export class Effects {
       o.material?.dispose();
     }
     this.ringGeo.dispose();
-    this.scorchTex.dispose();
   }
-}
-
-function radialTexture(stops) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  for (const [o, s] of stops) gr.addColorStop(o, s);
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }

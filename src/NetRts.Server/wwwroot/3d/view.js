@@ -7,29 +7,28 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Terrain } from './terrain.js';
-import { buildModels, entityMaterial } from './models.js';
+import { buildModels } from './models.js';
+import { entityMaterial, entityDepthMaterial } from './material.js';
 import { formicSlots, formicUnits } from './formics.js';
 import { siegePose, muzzleOf } from './siege.js';
 import { Effects } from './effects.js';
 import { CameraRig, ZOOM_KEYS, ZOOM_STEP } from './camera.js';
 import { clamp } from './noise.js';
-import { hqName, unitName, upgradeName } from '../lore.js';
 import { loadText, saveText } from '../storage.js';
 import { Commentary } from './commentary.js';
 import { drawTowerShot } from './towers.js';
 import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
 import { fortifyLevels, footprint, pushFortify } from './fortify.js';
 import { winnerSlot, dance } from './celebrate.js';
-
-/** Bright, color-blind-friendly player colors (the site's dark palette): they read well in daylight. */
-const TEAM = ['#e69f00', '#56b4e9', '#2fc497', '#e68fc3', '#ff6b5e', '#b39ddb', '#d4d45a', '#4dd0e1',
-  '#bcaaa4', '#f48fb1', '#9fa8da', '#aed581', '#ffab40', '#80cbc4', '#ce93d8', '#b0bec5'].map((c) => new THREE.Color(c));
-const teamOf = (slot) => TEAM[((slot % TEAM.length) + TEAM.length) % TEAM.length];
-const teamRGB = (slot) => { const c = teamOf(slot); return [c.r, c.g, c.b]; };
+import { applyMood, moodFor, gradeShader, setGrade } from './atmosphere.js';
+import { UnitIcons, iconShape } from './icons.js';
+import { teamOf, teamRGB } from './team.js';
+import { updateNameTags, updateWorkTags, declutter, landmarkTag } from './labels.js';
 
 const QUALITY = {
   low: { dpr: 1, shadow: 1024, post: false, ao: false },
@@ -39,7 +38,6 @@ const QUALITY = {
 /** The quality settings by name, for buttons and labels, in the order cycleQuality steps through them. */
 export const QUALITY_NAMES = { low: 'Low', medium: 'Medium', high: 'High' };
 const QUALITY_KEY = 'netrts.3d.quality';
-const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 32), THREE.MathUtils.degToRad(215));
 const NO_CUT = 99;
 const SHIELD_BLUE = new THREE.Color('#2f6bff');
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -96,21 +94,6 @@ class Instances {
     this.draw.needsUpdate = true;
   }
   dispose() { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.dispose(); }
-}
-
-/** Shadow pass companion to entityMaterial: construction sites cast only the part already built. */
-function entityDepthMaterial() {
-  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float iCut; varying float vCut; varying float vLocalY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut = iCut; vLocalY = position.y;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCut; varying float vLocalY;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLocalY > vCut) discard;');
-  };
-  m.customProgramCacheKey = () => 'netrts-entity-depth';
-  return m;
 }
 
 /** Health bars: camera-facing quads, one instance per damaged unit or building. */
@@ -185,6 +168,7 @@ export class View3D {
     this.units = new Map();      // id -> animated unit
     this.buildings = new Map();  // id -> building record
     this.corpses = [];
+    this.ruins = [];             // buildings coming down (updateRuins)
     this.shells = new Map();     // "attackerId:firedTick" -> a siege shot the view is flying (updateShells)
     this.oreMax = new Map();
     this.lastSet = 0;
@@ -241,6 +225,8 @@ export class View3D {
     this.models = buildModels(badger);
     this.formics = new Set();    // the seats the Formics play: their units are insects (formics.js)
     this.mat = entityMaterial();
+    this.unitMat = entityMaterial({ rim: true });   // units: edges lit in the team color, more so from afar
+    this.farScale = 1;           // units drawn larger as the camera pulls back (readability)
     this.depthMat = entityDepthMaterial();
     this.setupSky();
 
@@ -260,39 +246,20 @@ export class View3D {
 
   setupSky() {
     const scene = this.scene;
-    const sky = new Sky();
-    sky.scale.setScalar(4000);
-    const u = sky.material.uniforms;
-    u.turbidity.value = 5.5;
-    u.rayleigh.value = 1.4;
-    u.mieCoefficient.value = 0.004;
-    u.mieDirectionalG.value = 0.82;
-    u.sunPosition.value.copy(SUN_DIR);
-    scene.add(sky);
-    this.sky = sky;
-
-    // Image-based lighting from the same sky, so every surface picks up its color.
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envScene = new THREE.Scene();
-    const envSky = new Sky();
-    envSky.scale.setScalar(100);
-    Object.entries(u).forEach(([k, v]) => { envSky.material.uniforms[k].value = v.value?.clone ? v.value.clone() : v.value; });
-    envScene.add(envSky);
-    this.envRT = pmrem.fromScene(envScene, 0, 0.1, 200);
-    scene.environment = this.envRT.texture;
-    scene.environmentIntensity = 0.55;
-    pmrem.dispose();
-    envSky.material.dispose();
-
+    // The sky, sun and fill light; their colors and the time of day come from the map (atmosphere.js).
+    this.sky = new Sky();
+    this.sky.scale.setScalar(4000);
+    scene.add(this.sky);
     scene.fog = new THREE.Fog('#bccbd8', 60, 240);
-
     const sun = new THREE.DirectionalLight('#ffe0b5', 2.7);
     sun.castShadow = true;
     sun.shadow.bias = -0.0003;
     sun.shadow.normalBias = 0.025;
     scene.add(sun, sun.target);
     this.sun = sun;
-    scene.add(new THREE.HemisphereLight('#b9d3ff', '#6a5a40', 0.55));
+    this.hemi = new THREE.HemisphereLight('#b9d3ff', '#6a5a40', 0.55);
+    scene.add(this.hemi);
+    applyMood(this, 'noon');
   }
 
   setMap(map) {
@@ -302,12 +269,16 @@ export class View3D {
     this.map = map;
     this.terrain?.dispose();
     if (this.terrain) this.scene.remove(this.terrain.group);
-    this.terrain = new Terrain(map, { relief: this.relief });
+    this.terrain = new Terrain(map, { relief: this.relief, landmarks: this.badger });
+    this.landmarkLabels?.forEach((o) => o.removeFromParent());
+    this.landmarkLabels = (this.terrain.landmarkTags || []).map(landmarkTag);
+    this.landmarkLabels.forEach((o) => this.scene.add(o));
     this.terrain.uniforms.uGrid.value = this.grid ? 1 : 0;
     this.scene.add(this.terrain.group);
     const span = Math.max(map.width, map.height);
     this.scene.fog.near = span * 1.3;
-    this.scene.fog.far = span * 4.6;
+    applyMood(this, this.fixedMood ?? moodFor(this.terrain.seed));
+    this.scene.fog.far = span * this.mood.fogFar;
     this.effects?.dispose();
     this.effects = new Effects(this.scene, this.terrain);
     this.effects.onSound = (kind, p) => this.sound(kind, p);
@@ -373,6 +344,8 @@ export class View3D {
       this.scene.add(this.marker);
     }
 
+    this.icons?.dispose();
+    this.icons = new UnitIcons(this.scene);
     this.bars = healthBars(1024);
     this.scene.add(this.bars.mesh);
     this.labelObjs = new Map();
@@ -403,9 +376,12 @@ export class View3D {
     const Q = QUALITY[this.quality];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr));
     this.sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+    if (this.terrain) this.terrain.grass.visible = this.quality !== 'low';
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     this.composer?.dispose();
     this.composer = null;
+    this.gradePass = null;
+    this.bokeh = null;
     if (Q.post) {
       const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
       const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
@@ -418,9 +394,15 @@ export class View3D {
         ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.6, thickness: 1, scale: 1 });
         c.addPass(ao);
       }
+      // Depth of field, for the director's shots only (see readability).
+      this.bokeh = new BokehPass(this.scene, this.camera, { focus: 10, aperture: 0.00035, maxblur: 0.007 });
+      this.bokeh.enabled = false;
+      c.addPass(this.bokeh);
       this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.5, 1.25);
       c.addPass(this.bloom);
-      c.addPass(new ShaderPass(gradeShader()));
+      this.gradePass = new ShaderPass(gradeShader());
+      setGrade(this.gradePass, this.mood);
+      c.addPass(this.gradePass);
       c.addPass(new OutputPass());
       c.addPass(new SMAAPass(size.x, size.y));
       this.composer = c;
@@ -489,6 +471,7 @@ export class View3D {
       this.gapMax = Math.max(Math.min(gap, 1600), (this.gapMax ?? gap) * 0.96);
     } else if (jump) {
       this.effects.clear();
+      this.ruins.length = 0;
       this.corpses.length = 0;
       this.queue.length = 0;
       this.shells.clear();
@@ -800,19 +783,45 @@ export class View3D {
       }
     }
     if (!this.manual) this.rig.update(dt, this.effects.shake);
+    this.readability();
     this.updateUnits(now, gameDt);
     this.updateShells(now);
     this.updateBuildings(now, gameDt);
     this.effects.update(gameDt);
+    this.terrain.marks.update(dt);
     this.updateSun();
     this.terrain.uniforms.uTime.value += dt;
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     // The work tags fade out when the camera is far back, where they'd only be clutter.
+    if ((this.tidyT = (this.tidyT ?? 0) + dt) > 0.15 && !this.manual) { this.tidyT = 0; declutter(this, this.w, this.h); }
     const far = this.rig.cur.dist > 30;
     if (far !== this.workFar) { this.workFar = far; this.labels.domElement.classList.toggle('work-far', far); }
     this.labels.render(this.scene, this.camera);
     this.checkQuality(dt);
+  }
+
+  /**
+   * How far back the camera is decides how units are drawn: larger than life, with a stronger rim of
+   * team color, and with map-key icons over them once they'd otherwise be specks. The promo (manual mode)
+   * frames its own shots and keeps true scale.
+   */
+  readability() {
+    let d = 10;
+    if (!this.manual) {
+      const c = this.camera.position;
+      d = this.rig.mode === 'fly' ? (c.y - this.terrain.heightAt(c.x, c.z)) * 1.6 : this.rig.cur.dist;
+    }
+    this.farScale = this.manual ? 1 : clamp(1 + (d - 14) / 32, 1, 1.6);
+    this.unitMat.userData.rim.value = 0.22 + 0.6 * clamp((d - 8) / 32, 0, 1);
+    this.icons.begin(this.manual ? 0 : d, this.camera.aspect);
+    // The director shoots like a film: letterboxed, with the fight in focus and the rest soft.
+    const cinema = !this.manual && this.rig.mode === 'director';
+    if (cinema !== this.cinema) { this.cinema = cinema; this.container.classList.toggle('map3d-cinema', cinema); }
+    if (this.bokeh) {
+      this.bokeh.enabled = cinema && !reducedMotion();
+      this.bokeh.uniforms.focus.value = d;
+    }
   }
 
   /** Shadows follow the camera, sized to what's on screen. */
@@ -836,7 +845,7 @@ export class View3D {
     const texel = (2 * reach) / this.sun.shadow.mapSize.x;
     const tx = Math.round(t.x / texel) * texel, tz = Math.round(t.z / texel) * texel;
     this.sun.target.position.set(tx, 0, tz);
-    this.sun.position.set(tx + SUN_DIR.x * 120, SUN_DIR.y * 120, tz + SUN_DIR.z * 120);
+    this.sun.position.set(tx + this.sunDir.x * 120, this.sunDir.y * 120, tz + this.sunDir.z * 120);
   }
 
   visibleTo(x, y) {
@@ -873,7 +882,11 @@ export class View3D {
         if (this.followed === id) this.followedLost = { x: p.x, z: p.z, t: now };
         continue;
       }
-      positions.set(id, this.unitPos(a, rt));
+      const p = this.unitPos(a, rt);
+      positions.set(id, p);
+      // Feet wear paths into the ground (groundmarks.js); a siege engine's wheels more so.
+      if (a.markX != null && dt > 0 && rt >= a.bornT) this.terrain.marks.walk(a.markX, a.markZ, p.x, p.z, this.unitDef(a.u).vehicle ? 2.5 : 1, dt);
+      a.markX = p.x; a.markZ = p.z;
     }
     this.positions = positions;
 
@@ -1059,7 +1072,7 @@ export class View3D {
       const flash = Math.max(0, 1 - Math.abs(now - a.hitT) / 160);
       const born = a.bornT === -Infinity ? 1 : Math.min(1, (rt - a.bornT) / 350);
       const serum = u.effects?.includes('serum');
-      const s = (def.scale || 1) * a.scale * this.unitScale * (0.4 + 0.6 * born) * (serum ? 1.5 : 1);
+      const s = (def.scale || 1) * a.scale * this.unitScale * this.farScale * (0.4 + 0.6 * born) * (serum ? 1.5 : 1);
       const yaw = a.yaw + look;
       v.set(p.x + Math.sin(yaw) * fwd + Math.cos(yaw) * side + (p.kx || 0), y, p.z + Math.cos(yaw) * fwd - Math.sin(yaw) * side + (p.kz || 0));
       e.set(pitch, yaw, roll);
@@ -1100,6 +1113,7 @@ export class View3D {
         this.rings.setColorAt(ri, (serum ? ringCol.copy(SHIELD_BLUE) : ringCol.copy(teamOf(u.owner))).multiplyScalar(hl ? 1.8 : 1));
         ri++;
       }
+      this.icons.push(p.x, y + def.height * s + 0.3, p.z, teamOf(u.owner), iconShape(u.type));
       if (u.hp < u.maxHp && bars.n < bars.cap) {
         const d = camPos.distanceTo(v.set(p.x, y, p.z));
         const op = clamp(1.6 - d / 22, 0, 1);
@@ -1120,11 +1134,12 @@ export class View3D {
       // Face the blow and topple away from it; a wrecked siege engine only slumps.
       const def = this.unitDef(c.a.u);
       e.set(-fall * (def.vehicle ? 0.25 : Math.PI / 2 * 0.95), c.away + Math.PI, 0);
-      const s = (def.scale || 1) * (c.a.scale || 1);
+      const s = (def.scale || 1) * (c.a.scale || 1) * this.farScale;
       m.compose(v.set(c.x, y, c.z), q.setFromEuler(e), sc.set(s, s, s));
       this.unitLayer(def).push(m, teamOf(c.a.u.owner).clone().multiplyScalar(0.5));
     }
     for (const l of this.uLayers.values()) l.end();
+    this.icons.end();
     L.nugget.end();
     L.shield.end();
     this.rings.count = ri;
@@ -1154,7 +1169,7 @@ export class View3D {
 
   /** The instanced mesh a unit model is drawn with, made the first time the model shows up. */
   unitLayer(def) {
-    if (!this.uLayers.has(def)) this.uLayers.set(def, new Instances(this.scene, def.geo, this.mat, this.depthMat, 64));
+    if (!this.uLayers.has(def)) this.uLayers.set(def, new Instances(this.scene, def.geo, this.unitMat, this.depthMat, 64));
     return this.uLayers.get(def);
   }
 
@@ -1254,6 +1269,9 @@ export class View3D {
           const big = rec.b.type === 'CommandCenter' || rec.b.completed;
           this.effects.explosion(p, teamRGB(rec.b.owner), big);
           this.hotspots.push({ x: p.x, z: p.z, t: now, size: big ? 12 : 6 });
+          // It doesn't vanish: it comes down, sinking into its own dust (drawn below).
+          this.ruins.push({ b: rec.b, p, yaw: rec.yaw ?? 0, t0: now, cut: rec.cut });
+          if (rec.b.type === 'CommandCenter') this.onDrama?.('hq', p);
         }
         continue;
       }
@@ -1264,6 +1282,7 @@ export class View3D {
       const y = this.terrain.heightAt(x, z);
       // Buildings face the middle of the map, so their fronts are on show.
       const yaw = Math.round(Math.atan2(this.terrain.W / 2 - x, this.terrain.H / 2 - z) / (Math.PI / 2)) * (Math.PI / 2);
+      rec.yaw = yaw;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       const goal = b.completed ? NO_CUT : def.height * Math.max(0.04, b.constructionPercent / 100);
       rec.cut = goal === NO_CUT || rec.cut === NO_CUT ? goal : rec.cut + (goal - rec.cut) * k;
@@ -1292,6 +1311,7 @@ export class View3D {
         }
       }
     }
+    this.updateRuins(now, dt);
     for (const r of this.state?.resources || []) {
       if (r.remaining <= 0) continue;
       const frac = Math.min(1, r.remaining / (this.oreMax.get(r.id) || r.remaining));
@@ -1312,88 +1332,32 @@ export class View3D {
   }
 
   /**
-   * What a building is working on, as a small see-through tag over it: the unit it's training (or the
-   * class it's taking, the upgrade it's researching) with a thin progress bar, "+2" when more are
-   * queued. Kept quiet on purpose, and hidden when zoomed far out. In a player's own view (vision set)
-   * only their buildings show it; a spectator sees everyone's.
+   * Fallen buildings collapse over about a second: the model is cut away from the top down (the same cut
+   * construction uses, so its shadow goes with it), leaning and sinking, darkened, with dust rolling out
+   * from its foot.
    */
-  updateWork() {
-    if (!this.workObjs || !this.terrain) return;
-    const want = new Map();
-    for (const b of this.state?.buildings || []) {
-      if (!b.completed || (this.vision != null && b.owner !== this.vision)) continue;
-      const q = b.production?.[0];
-      const job = q ? { label: unitName(q.unitType), pct: q.percent, more: b.production.length - 1 }
-        : b.research ? { label: upgradeName(b.research.upgrade), pct: b.research.percent, more: 0 } : null;
-      if (job) want.set(b.id, { b, job });
-    }
-    for (const [id, obj] of this.workObjs) {
-      if (!want.has(id)) { obj.removeFromParent(); this.workObjs.delete(id); }
-    }
-    for (const [id, { b, job }] of want) {
-      let obj = this.workObjs.get(id);
-      if (!obj) {
-        const el = document.createElement('div');
-        el.className = `map3d-work${b.type === 'CommandCenter' ? ' under-name' : ''}`;
-        el.style.setProperty('--pc', `#${teamOf(b.owner).getHexString(THREE.SRGBColorSpace)}`);
-        el.setAttribute('aria-hidden', 'true');
-        const text = document.createElement('span');
-        text.className = 'map3d-work-text';
-        const bar = document.createElement('span');
-        bar.className = 'map3d-work-bar';
-        bar.append(document.createElement('span'));
-        el.append(text, bar);
-        obj = new CSS2DObject(el);
-        this.scene.add(obj);
-        this.workObjs.set(id, obj);
+  updateRuins(now, dt) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    const dark = new THREE.Color('#3a3430');
+    this.ruins = this.ruins.filter((r) => now - r.t0 < 1300);
+    for (const r of this.ruins) {
+      const t = (now - r.t0) / 1300;
+      const fall = t * t * (3 - 2 * t);
+      const def = this.models.building(r.b.type, r.b.owner);
+      const top = Math.min(r.cut ?? NO_CUT, def.height);
+      const lean = Math.sin(r.b.id * 1.7) * 0.12 * fall;
+      e.set(lean, r.yaw, Math.cos(r.b.id * 2.3) * 0.1 * fall);
+      m.compose(v.set(r.p.x, r.p.y - fall * 0.12, r.p.z), q.setFromEuler(e), sc.setScalar(this.buildingScale));
+      this.buildingLayer(def).push(m, teamOf(r.b.owner).clone().lerp(dark, 0.4 + fall * 0.4), 0, top * (1 - fall));
+      if (dt > 0 && Math.random() < dt * 30 * (1 - t)) {
+        const a = Math.random() * Math.PI * 2;
+        this.effects.dust(v.set(r.p.x + Math.cos(a) * 0.45, r.p.y, r.p.z + Math.sin(a) * 0.45), 2, [0.5, 0.45, 0.38], 0.9);
       }
-      const text = job.more > 0 ? `${job.label} +${job.more}` : job.label;
-      const [t, bar] = obj.element.children;
-      if (t.textContent !== text) t.textContent = text;
-      bar.firstChild.style.width = `${Math.max(0, Math.min(100, job.pct))}%`;
-      const x = b.x + 0.5, z = b.y + 0.5;
-      // Over the roof; an HQ's sits under the player's name, which floats a little higher.
-      const top = this.models.building(b.type, b.owner).height * this.buildingScale;
-      obj.position.set(x, this.terrain.heightAt(x, z) + top + (b.type === 'CommandCenter' ? 0.45 : 0.2), z);
     }
   }
 
-  /** Player names float over their headquarters. */
-  updateLabels() {
-    const names = this.names();
-    const want = new Map();
-    for (const b of this.state?.buildings || []) {
-      if (b.type !== 'CommandCenter' || want.has(b.owner)) continue;
-      want.set(b.owner, b);
-    }
-    for (const [slot, obj] of this.labelObjs) {
-      if (!want.has(slot)) { obj.removeFromParent(); this.labelObjs.delete(slot); }
-    }
-    for (const [slot, b] of want) {
-      let obj = this.labelObjs.get(slot);
-      if (!obj) {
-        const el = document.createElement('div');
-        el.className = 'map3d-label';
-        el.style.setProperty('--pc', `#${teamOf(slot).getHexString(THREE.SRGBColorSpace)}`);
-        obj = new CSS2DObject(el);
-        this.scene.add(obj);
-        this.labelObjs.set(slot, obj);
-      }
-      const who = names.get(slot) ?? `Player ${slot + 1}`;
-      const where = this.badger ? hqName(slot) : '';
-      if (obj.element.dataset.text !== who + where) {
-        obj.element.dataset.text = who + where;
-        obj.element.replaceChildren(document.createTextNode(who));
-        if (where) {
-          const sub = document.createElement('small');
-          sub.textContent = where;
-          obj.element.append(sub);
-        }
-      }
-      const x = b.x + 0.5, z = b.y + 0.5;
-      obj.position.set(x, this.terrain.heightAt(x, z) + this.models.building('CommandCenter', slot).height * this.buildingScale + 0.45, z);
-    }
-  }
+  updateWork() { updateWorkTags(this); }
+  updateLabels() { updateNameTags(this); }
 
   // ---------------------------------------------------------------- camera helpers for the page
 
@@ -1627,6 +1591,7 @@ export class View3D {
       this.effects?.dispose();
       for (const l of Object.values(this.layers || {})) l.dispose();
       for (const l of this.bLayers?.values() || []) l.dispose();
+      this.icons?.dispose();
       this.terrain?.dispose();
       this.composer?.dispose();
       this.envRT?.dispose();
@@ -1656,23 +1621,4 @@ function guessQuality(renderer) {
   if (/intel/i.test(gpu) && !/arc|iris\(?r?\)? xe/i.test(gpu)) return 'low';
   if (cores <= 4 || memory <= 4 || touch) return 'low';
   return 'medium';
-}
-
-/** Gentle grade: a warm lift in the highlights and a soft vignette. */
-function gradeShader() {
-  return {
-    uniforms: { tDiffuse: { value: null } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `
-      uniform sampler2D tDiffuse; varying vec2 vUv;
-      void main() {
-        vec4 c = texture2D(tDiffuse, vUv);
-        float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-        c.rgb = mix(c.rgb, c.rgb * vec3(1.04, 1.0, 0.94), smoothstep(0.2, 1.2, l));
-        c.rgb = mix(vec3(l), c.rgb, 1.08);
-        vec2 d = vUv - 0.5;
-        c.rgb *= 1.0 - dot(d, d) * 0.55;
-        gl_FragColor = c;
-      }`,
-  };
 }

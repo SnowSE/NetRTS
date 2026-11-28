@@ -411,6 +411,7 @@ export function mountSpectate(root, matchKey) {
       view3d.onModeChange = () => render3dControls();
       view3d.onQualityChange = () => render3dControls();
       view3d.onFollowChange = (u) => renderCard(u);
+      view3d.onDrama = () => { if (replay?.playing && view3d.mode === 'director') replay.slowUntil = performance.now() + 2500; };   // a fallen HQ, in slow motion
       view3d.onHoverTile = (tile, at) => {
         anchor3d = at || null;
         inspect(tile, at);
@@ -1067,7 +1068,7 @@ export function mountSpectate(root, matchKey) {
     }, ms);
   }
 
-  const replayMs = () => Math.max(16, 1000 / replay.speed);
+  const replayMs = () => Math.max(16, 1000 / replay.speed) * (performance.now() < (replay.slowUntil ?? 0) ? 3 : 1);
 
   /** The play-by-play up to the current tick (the newest 200). */
   function replayFeed(t) {
