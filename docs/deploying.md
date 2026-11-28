@@ -394,6 +394,11 @@ every match in progress. Instead:
   emails again when it's resolved. About $13 a month ($0.0005 a run, per region). Create or update it
   with `ALERT_EMAIL=<address> deploy/monitoring/setup.sh`; the address isn't kept in the repo. Results
   are under `netrts-insights` → **Availability**.
+- **Slow ticks alert.** `netrts-slow-ticks` (a log alert on `netrts-insights`, checked every 5 minutes)
+  emails the same action group when more than 100 ticks in 5 minutes took longer than their match's
+  tick interval (`netrts.tick.overruns`): the server is short of CPU and matches are running slow.
+  Ordinary play stays under about 25; a 16-player Formics load test before the pathfinding fix made 595.
+  `deploy/monitoring/setup.sh` creates it too (`overrunThreshold` in `main.bicep`). About $1.50 a month.
 - **After each deploy.** The `deploy` job waits up to 10 minutes for `/health` to report the commit it
   deployed as Healthy or Degraded, and fails otherwise. The image is built with
   `-p:SourceRevisionId=<commit>`, which is where `commit` comes from.

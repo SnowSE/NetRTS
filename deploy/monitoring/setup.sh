@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Creates (or updates) the uptime test on netrts.snowse.io/health and the alert that emails when it
-# fails. Safe to run again. See docs/deploying.md, "Health and uptime alerts".
+# Creates (or updates) the uptime test on netrts.snowse.io/health, the alert that emails when it
+# fails, and the alert for matches running slow. Safe to run again. See docs/deploying.md, "Health and uptime alerts".
 #
 #   ALERT_EMAIL=you@example.edu deploy/monitoring/setup.sh
 #

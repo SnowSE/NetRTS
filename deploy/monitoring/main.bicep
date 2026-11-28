@@ -6,6 +6,8 @@
 //        ▼
 //   Metric alert: 2 regions failing ──► action group ──► email (and an "is resolved" email after)
 //
+//   Log alert (every 5 min): more than 100 ticks overran their interval ──► the same action group
+//
 // Cost: standard tests are $0.0005 per run per region: 3 regions every 5 minutes is about $13 a month.
 // Fewer regions or a longer interval costs less (failedLocations must stay at most the region count).
 
@@ -115,5 +117,49 @@ resource down 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   }
 }
 
+@description('Ticks over their interval, summed over all matches in 5 minutes, before the slow-ticks alert fires.')
+param overrunThreshold int = 100
+
+// Matches falling behind their tick rate: the server is short of CPU. Ticks that overrun are counted by
+// netrts.tick.overruns. In the week this was added, ordinary play topped out at 25 in 5 minutes; a load
+// test of four 16-player Formics matches before the pathfinding fix made 595.
+resource slow 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
+  name: 'netrts-slow-ticks'
+  location: location
+  properties: {
+    displayName: 'netrts-slow-ticks'
+    description: 'More than ${overrunThreshold} ticks in 5 minutes took longer than their match\'s tick interval: matches are running slow. Check live matches (netrts-insights > Metrics: netrts.tick.duration) and the plan\'s CPU.'
+    severity: 2
+    enabled: true
+    scopes: [
+      insights.id
+    ]
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT5M'
+    criteria: {
+      allOf: [
+        {
+          query: 'customMetrics | where name == "netrts.tick.overruns" | summarize overruns = sum(valueSum)'
+          timeAggregation: 'Total'
+          metricMeasureColumn: 'overruns'
+          operator: 'GreaterThan'
+          threshold: overrunThreshold
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+    autoMitigate: true
+    actions: {
+      actionGroups: [
+        email.id
+      ]
+    }
+  }
+}
+
 output testId string = healthTest.id
 output alertId string = down.id
+output slowTicksAlertId string = slow.id
