@@ -1,11 +1,13 @@
 // 3D match view: grass on the valley floor. Tufts of a few blades, thick in the meadows and thin on dry
 // ground, swaying in the wind. They read the ground marks (groundmarks.js): where units have worn a path
-// the grass is trodden flat, and where fire has been it's gone.
+// the grass is trodden flat, and where fire has been it's gone. The tufts are shuffled, so showing the first
+// part of them (mesh.count, set by the view's level of detail) thins the whole field evenly.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, rng, smoothstep } from './noise.js';
 
-const MAX_TUFTS = 70000;
+const MAX_TUFTS = 120000;
+const SPACING = 0.28;   // tiles between candidate tufts, before the meadows thin them
 
 /** One tuft: five blades leaning out from the middle, dark at the root and light at the tip. */
 function tuftGeometry() {
@@ -26,14 +28,14 @@ function tuftGeometry() {
   return mergeGeometries(blades);
 }
 
-/** The grass for a terrain: one instanced mesh (hidden at low quality by the view). */
+/** The grass for a terrain: one instanced mesh; mesh.userData.total tufts, of which the view shows mesh.count. */
 export function buildGrass(terrain) {
   const { W, H, seed } = terrain;
   const R = rng(seed * 104729 + 7);
   const starts = terrain.map.startPositions || [];
   const items = [];
-  for (let z = -4; z < H + 4 && items.length < MAX_TUFTS; z += 0.34) {
-    for (let x = -4; x < W + 4 && items.length < MAX_TUFTS; x += 0.34) {
+  for (let z = -4; z < H + 4; z += SPACING) {
+    for (let x = -4; x < W + 4; x += SPACING) {
       const jx = x + (R() - 0.5) * 0.3, jz = z + (R() - 0.5) * 0.3;
       if (terrain.outside(jx, jz) > 3) continue;
       const h = terrain.heightAt(jx, jz);
@@ -47,6 +49,12 @@ export function buildGrass(terrain) {
       items.push({ x: jx, y: h, z: jz, s: 0.7 + R() * 0.7, r: R() * Math.PI * 2, meadow, dry });
     }
   }
+
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(R() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  items.length = Math.min(items.length, MAX_TUFTS);
 
   const geo = tuftGeometry();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
@@ -72,6 +80,7 @@ export function buildGrass(terrain) {
 
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, items.length));
   mesh.count = items.length;
+  mesh.userData.total = items.length;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const c = new THREE.Color(), lush = new THREE.Color('#4f7a2c'), fresh = new THREE.Color('#7da343'), straw = new THREE.Color('#a39a58');
   items.forEach((it, i) => {

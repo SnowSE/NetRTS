@@ -1,14 +1,6 @@
 // 3D match view: a WebGL renderer for the same spectator frames the 2D map draws. Fed with setMap()
 // and setState() exactly like MapView, so it works for live matches and replays alike.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Terrain } from './terrain.js';
@@ -25,18 +17,13 @@ import { drawTowerShot } from './towers.js';
 import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
 import { fortifyLevels, footprint, pushFortify } from './fortify.js';
 import { winnerSlot, dance } from './celebrate.js';
-import { applyMood, moodFor, gradeShader, setGrade } from './atmosphere.js';
+import { applyMood, moodFor } from './atmosphere.js';
+import { buildComposer, warmUp } from './post.js';
+import { FramePace, LEVELS } from './pace.js';
 import { UnitIcons, iconShape } from './icons.js';
 import { teamOf, teamRGB } from './team.js';
 import { updateNameTags, updateWorkTags, declutter, landmarkTag } from './labels.js';
 
-const QUALITY = {
-  low: { dpr: 1, shadow: 1024, post: false, ao: false },
-  medium: { dpr: 1.5, shadow: 2048, post: true, ao: false },
-  high: { dpr: 2, shadow: 4096, post: true, ao: true },
-};
-/** The quality settings by name, for buttons and labels, in the order cycleQuality steps through them. */
-export const QUALITY_NAMES = { low: 'Low', medium: 'Medium', high: 'High' };
 const QUALITY_KEY = 'netrts.3d.quality';
 const NO_CUT = 99;
 const SHIELD_BLUE = new THREE.Color('#2f6bff');
@@ -183,21 +170,19 @@ export class View3D {
     this.onModeChange = null;
     this.onFollowChange = null;  // (unit | null) => void
 
-    let quality = this.storedQuality() || 'medium';
-    if (fixedQuality) quality = fixedQuality;
-    this.quality = QUALITY[quality] ? quality : 'medium';
-    this.autoQuality = { frames: 0, time: 0, done: manual || !!fixedQuality || !!this.storedQuality() };
-
     const renderer = new THREE.WebGLRenderer({ canvas: canvas ?? undefined, antialias: false, powerPreference: 'high-performance', alpha: false, preserveDrawingBuffer: manual });
-    // With no saved choice, a weak computer starts at low quality (no post-processing to compile or
-    // run); if it turns out to cope, checkQuality steps it up.
-    this.autoQuality.guessed = !manual && !fixedQuality && !this.storedQuality() && QUALITY[this.quality] && guessQuality(renderer) === 'low';
-    if (this.autoQuality.guessed) this.quality = 'low';
+    // The level of detail (pace.js): Auto, unless the viewer picked a level. Auto starts a weak computer
+    // near the bottom of the ladder and anything else in the middle, and climbs from there if it copes.
+    const level = [fixedQuality, this.storedQuality()].find((l) => LEVELS[l]) ?? 'auto';
+    this.pace = new FramePace(this, level, guessQuality(renderer) === 'low' ? 1 : 3);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.95;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Shadows are drawn when renderFrame asks (once a frame, or every few on the lowest rungs): left to
+    // itself, three.js redraws them for every pass that renders the scene, two or three times a frame.
+    renderer.shadowMap.autoUpdate = false;
     renderer.domElement.className = 'map3d-canvas';
     renderer.domElement.tabIndex = 0;
     renderer.domElement.setAttribute('role', 'img');
@@ -291,12 +276,12 @@ export class View3D {
     this.units.clear();
     this.buildings.clear();
     this.corpses.length = 0;
-    this.applyQuality();
+    this.buildPost();
     this.resize();
     // Compile the scene's shaders in the background (where the browser can), so the page stays
     // responsive; nothing is drawn until they're ready, which would otherwise compile them on the spot.
     this.ready = false;
-    const done = () => { if (this.terrain && this.alive) { this.ready = true; this.onReady?.(); } };
+    const done = () => { if (this.terrain && this.alive) { warmUp(this.composer); this.ready = true; this.onReady?.(); } };
     if (this.manual) done();
     else {
       const compiling = this.renderer.compileAsync(this.scene, this.camera).then(done, done);
@@ -354,59 +339,53 @@ export class View3D {
 
   // ---------------------------------------------------------------- quality
 
+  /** Pick a level of detail (pace.js LEVELS: auto, low, medium, high, ultra), remembered for next time. */
   setQuality(q) {
-    if (!QUALITY[q]) return;
-    this.quality = q;
-    this.autoQuality.done = true;
+    if (!LEVELS[q]) return;
+    this.pace.setLevel(q);
     saveText('localStorage', QUALITY_KEY, q);
-    this.applyQuality();
+    this.applyDetail();
   }
 
-  /** The next quality setting along (low → medium → high → low), remembered like setQuality. */
+  /** The next level along (Auto → Low → Medium → High → Ultra → Auto), remembered like setQuality. */
   cycleQuality() {
-    const order = Object.keys(QUALITY_NAMES);
-    this.setQuality(order[(order.indexOf(this.quality) + 1) % order.length]);
+    const order = Object.keys(LEVELS);
+    this.setQuality(order[(order.indexOf(this.pace.level) + 1) % order.length]);
   }
 
-  get qualityName() { return QUALITY_NAMES[this.quality] ?? 'Medium'; }
-  /** 1 (low) to 3 (high), for a signal-bars icon. */
-  get qualityLevel() { return Object.keys(QUALITY_NAMES).indexOf(this.quality) + 1 || 2; }
+  get quality() { return this.pace.level; }
+  /** The level for a button: a picked one by name, Auto with the detail it has reached. */
+  get qualityName() { return this.pace.level === 'auto' ? `Auto (${this.pace.settings.name})` : LEVELS[this.pace.level].name; }
+  /** 1 to 3 by the detail shown now, for a signal-bars icon. */
+  get qualityLevel() { return [1, 1, 2, 2, 3, 3, 3][this.pace.rung]; }
 
-  applyQuality() {
-    const Q = QUALITY[this.quality];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dpr));
-    this.sun.shadow.mapSize.set(Q.shadow, Q.shadow);
-    if (this.terrain) this.terrain.grass.visible = this.quality !== 'low';
-    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-    this.composer?.dispose();
-    this.composer = null;
-    this.gradePass = null;
-    this.bokeh = null;
-    if (Q.post) {
-      const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-      const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 0 });
-      const c = new EffectComposer(this.renderer, rt);
-      c.addPass(new RenderPass(this.scene, this.camera));
-      if (Q.ao) {
-        const ao = new GTAOPass(this.scene, this.camera, size.x, size.y);
-        ao.output = GTAOPass.OUTPUT.Default;
-        ao.blendIntensity = 0.85;
-        ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.6, thickness: 1, scale: 1 });
-        c.addPass(ao);
-      }
-      // Depth of field, for the director's shots only (see readability).
-      this.bokeh = new BokehPass(this.scene, this.camera, { focus: 10, aperture: 0.00035, maxblur: 0.007 });
-      this.bokeh.enabled = false;
-      c.addPass(this.bokeh);
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.5, 1.25);
-      c.addPass(this.bloom);
-      this.gradePass = new ShaderPass(gradeShader());
-      setGrade(this.gradePass, this.mood);
-      c.addPass(this.gradePass);
-      c.addPass(new OutputPass());
-      c.addPass(new SMAAPass(size.x, size.y));
-      this.composer = c;
+  /** Render resolution for the rung the view stands on: the screen's, scaled, within the rung's cap. */
+  pixelRatio() { const r = this.pace.settings; return Math.min((window.devicePixelRatio || 1) * r.scale, r.cap); }
+
+  /** Stand on the pacer's rung: switch passes, size buffers and thin the grass. Nothing here compiles. */
+  applyDetail() {
+    const r = this.pace.settings, post = this.post;
+    const grass = this.terrain?.grass;
+    if (grass) grass.count = Math.round(grass.userData.total * r.grass);
+    if (this.sun.shadow.mapSize.x !== r.shadow) { this.sun.shadow.mapSize.set(r.shadow, r.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    this.renderer.shadowMap.needsUpdate = true;
+    let resize = this.renderer.getPixelRatio() !== this.pixelRatio();
+    if (post) {
+      post.ao.enabled = r.ao > 0;
+      if (r.ao && post.ao.share !== r.ao) { post.ao.share = r.ao; resize = true; }
+      post.bloom.enabled = r.bloom;
+      post.smaa.enabled = r.smaa;
     }
+    if (resize) { this.renderer.setPixelRatio(this.pixelRatio()); this.resize(true); }
+  }
+
+  /** The post-processing chain (post.js), built once per map with every pass, for the rungs to switch. */
+  buildPost() {
+    this.composer?.dispose();
+    this.renderer.setPixelRatio(this.pixelRatio());
+    this.post = buildComposer(this);
+    ({ composer: this.composer, bokeh: this.bokeh, gradePass: this.gradePass } = this.post);
+    this.applyDetail();
     this.resize(true);
   }
 
@@ -791,6 +770,7 @@ export class View3D {
     this.terrain.marks.update(dt);
     this.updateSun();
     this.terrain.uniforms.uTime.value += dt;
+    if ((this.shadowAt = (this.shadowAt ?? 0) + 1) % this.pace.settings.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true;
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     // The work tags fade out when the camera is far back, where they'd only be clutter.
@@ -798,7 +778,7 @@ export class View3D {
     const far = this.rig.cur.dist > 30;
     if (far !== this.workFar) { this.workFar = far; this.labels.domElement.classList.toggle('work-far', far); }
     this.labels.render(this.scene, this.camera);
-    this.checkQuality(dt);
+    this.pace.update();
   }
 
   /**
@@ -819,7 +799,7 @@ export class View3D {
     const cinema = !this.manual && this.rig.mode === 'director';
     if (cinema !== this.cinema) { this.cinema = cinema; this.container.classList.toggle('map3d-cinema', cinema); }
     if (this.bokeh) {
-      this.bokeh.enabled = cinema && !reducedMotion();
+      this.bokeh.enabled = cinema && this.pace.settings.dof && !reducedMotion();
       this.bokeh.uniforms.focus.value = d;
     }
   }
@@ -1554,26 +1534,6 @@ export class View3D {
     group.children.forEach((m) => { m.renderOrder = 2; });
     this.scene.add(group);
     this.range = { id: b.id, group };
-  }
-
-  /** Drop to a cheaper setting if the first few seconds run slowly, unless the viewer picked one. */
-  checkQuality(dt) {
-    const a = this.autoQuality;
-    if (a.done || document.hidden) return;
-    a.frames++;
-    a.time += dt;
-    if (a.time < 4) return;
-    const fps = a.frames / a.time;
-    a.done = true;
-    if (a.guessed && this.quality === 'low' && fps >= 55) {
-      this.quality = 'medium';
-      this.applyQuality();
-      this.onQualityChange?.(this.quality);
-    } else if (fps < 28 && this.quality !== 'low') {
-      this.quality = this.quality === 'high' ? 'medium' : 'low';
-      this.applyQuality();
-      this.onQualityChange?.(this.quality);
-    }
   }
 
   destroy() {
