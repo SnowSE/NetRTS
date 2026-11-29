@@ -51,6 +51,7 @@ export class MapView {
     this.readTheme();
     const loop = (now) => {
       this.raf = requestAnimationFrame(loop);
+      if (this.canvas.hidden) { this.dirty = true; return; }   // under the 3D view: draw nothing, catch up once shown
       const gliding = this.glide();
       if (this.dirty || gliding || this.animating(now)) this.draw(now);
     };

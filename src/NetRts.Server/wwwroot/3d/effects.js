@@ -157,6 +157,7 @@ class MeshPool {
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const RING_MAX = 256;
 
 export class Effects {
   constructor(scene, terrain) {
@@ -182,9 +183,16 @@ export class Effects {
     this.debris.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(700 * 3), 3);
     scene.add(this.debris.mesh);
 
-    // Shockwave rings and spawn rings.
-    this.rings = [];
-    this.ringGeo = new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2);
+    // Shockwave rings and spawn rings: one instanced mesh that stays in the scene, so its shader is built
+    // with everything else when the map loads. (A material per ring, freed as it faded, made the shader
+    // rebuild mid-match whenever the last ring had gone: a stall of up to a second each time.) The rings
+    // add light, so fading one is just dimming its color.
+    this.rings = new MeshPool(new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), RING_MAX);
+    this.rings.mesh.castShadow = false;
+    this.rings.mesh.renderOrder = 3;
+    this.rings.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(RING_MAX * 3), 3);
+    scene.add(this.rings.mesh);
 
     // One light for explosions, always present so materials never recompile when it fires.
     this.flash = new THREE.PointLight('#ffb070', 0, 9, 1.6);
@@ -293,12 +301,9 @@ export class Effects {
   }
 
   ring(p, rgb, radius, life, alpha) {
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb), transparent: true, opacity: alpha, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(this.ringGeo, mat);
-    mesh.position.set(p.x, p.y + 0.04, p.z);
-    mesh.renderOrder = 3;
-    this.scene.add(mesh);
-    this.rings.push({ mesh, radius, life, max: life, alpha });
+    const items = this.rings.items;
+    if (items.length >= RING_MAX) items.shift();
+    items.push({ x: p.x, y: p.y + 0.04, z: p.z, rgb, radius, life, max: life, alpha });
   }
 
   /** Burned ground, kept for the rest of the match (groundmarks.js). */
@@ -523,15 +528,21 @@ export class Effects {
     if (deb.mesh.instanceColor) deb.mesh.instanceColor.needsUpdate = true;
 
     // Rings expand and fade.
-    this.rings = this.rings.filter((r) => {
-      r.life -= dt;
-      if (r.life <= 0) { this.scene.remove(r.mesh); r.mesh.material.dispose(); return false; }
+    const rings = this.rings;
+    rings.items = rings.items.filter((r) => (r.life -= dt) > 0);
+    rings.items.forEach((r, i) => {
       const t = 1 - r.life / r.max;
-      const e = 1 - Math.pow(1 - t, 3);
-      r.mesh.scale.setScalar(0.05 + r.radius * e);
-      r.mesh.material.opacity = r.alpha * (1 - t);
-      return true;
+      m.position.set(r.x, r.y, r.z);
+      m.rotation.set(0, 0, 0);
+      m.scale.setScalar(0.05 + r.radius * (1 - Math.pow(1 - t, 3)));
+      m.updateMatrix();
+      rings.mesh.setMatrixAt(i, m.matrix);
+      const k = r.alpha * (1 - t);
+      rings.mesh.setColorAt(i, color.setRGB(r.rgb[0] * k, r.rgb[1] * k, r.rgb[2] * k));
     });
+    rings.mesh.count = rings.items.length;
+    rings.mesh.instanceMatrix.needsUpdate = true;
+    rings.mesh.instanceColor.needsUpdate = true;
 
     // Smoke columns.
     this.emitters = this.emitters.filter((e) => {
@@ -564,8 +575,7 @@ export class Effects {
     this.arrows.clear();
     this.debris.clear();
     this.emitters.length = 0;
-    this.rings.forEach((r) => { this.scene.remove(r.mesh); r.mesh.material.dispose(); });
-    this.rings.length = 0;
+    this.rings.clear();
     this.terrain.marks.clear();
     this.flash.intensity = 0;
     this.shake = 0;
@@ -573,11 +583,10 @@ export class Effects {
 
   dispose() {
     this.clear();
-    for (const o of [this.glow.points, this.soft.points, this.arrows.mesh, this.debris.mesh, this.flash]) {
+    for (const o of [this.glow.points, this.soft.points, this.arrows.mesh, this.debris.mesh, this.rings.mesh, this.flash]) {
       this.scene.remove(o);
       o.geometry?.dispose();
       o.material?.dispose();
     }
-    this.ringGeo.dispose();
   }
 }

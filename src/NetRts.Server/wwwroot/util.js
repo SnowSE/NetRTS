@@ -160,7 +160,10 @@ export function timeAgo(iso) {
   return new Date(t).toLocaleDateString();
 }
 
-export const fmt = (n) => (typeof n === 'number' ? n.toLocaleString() : '–');
+// One formatter, made once: toLocaleString() builds a new one per call, which a scoreboard redrawn every
+// tick of a sixteen-player match felt.
+const numbers = new Intl.NumberFormat();
+export const fmt = (n) => (typeof n === 'number' ? numbers.format(n) : '–');
 
 /** Tooltip for the Skill column: OpenSkill's conservative estimate, round(40 × (μ − 3σ)), floored at 0. */
 export const SKILL_TITLE = 'Opponent-aware skill (OpenSkill): beating strong bots counts for more. A conservative estimate, 40 × (μ − 3σ): it starts at 0 and climbs as results come in.';
