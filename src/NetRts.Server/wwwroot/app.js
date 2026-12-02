@@ -193,7 +193,7 @@ const GRUBS = [
 ];
 
 /** The spring rules in a sentence, for the home page notice. */
-const rulesPitch = () => `Less room in each cell, ${ORE} that grow back, farms, a slower ${plainBuildingName('GuardTower')} and a score that counts what you own.`;
+const rulesPitch = () => `Less room in each cell, units that counter each other, farms, a ${plainBuildingName('GuardTower')} that punishes crowds and a score that counts what you own.`;
 
 function mountHome(root) {
   document.title = GAME;

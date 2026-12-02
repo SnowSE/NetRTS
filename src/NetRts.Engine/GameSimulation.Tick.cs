@@ -62,6 +62,7 @@ public sealed partial class GameSimulation
             if (target is not null && tower.Cooldown == 0)
             {
                 attacks.Add(new Attack(tower, tower.Owner, target, DamageAgainst(tower, target)));
+                SplashAround(tower, target, attacks);
                 tower.Cooldown = TowerCooldown(tower);
                 _towerShots.Add(new TowerShot(tower.Id, tower.Owner, tower.Position, target.Id, target.Position));
             }
@@ -419,6 +420,26 @@ public sealed partial class GameSimulation
     }
 
     /// <summary>
+    /// With <see cref="RuleSet.TowerSplashPercent"/>, a tower's shot also hits every other enemy unit within 1
+    /// tile of its target for that share of the damage, so a tower holds against a crowd better than a trickle.
+    /// </summary>
+    private void SplashAround(BuildingEntity tower, Entity target, List<Attack> attacks)
+    {
+        if (Rules.TowerSplashPercent <= 0)
+        {
+            return;
+        }
+
+        foreach (var unit in _units)
+        {
+            if (unit.Owner != tower.Owner && unit != target && !unit.Dead && unit.Position.Chebyshev(target.Position) <= 1)
+            {
+                attacks.Add(new Attack(tower, tower.Owner, unit, DamageAgainst(tower, unit, Rules.TowerSplashPercent)));
+            }
+        }
+    }
+
+    /// <summary>
     /// What an idle combat unit fires at: the closest visible enemy it can hit from where it stands.
     /// Siege units, whose shells land late, pick targets that are standing still first.
     /// </summary>
@@ -440,7 +461,10 @@ public sealed partial class GameSimulation
 
     private static bool IsMoving(Entity e) => e is UnitEntity { Path.Count: > 0 };
 
-    /// <summary>Damage of one hit after armor; <paramref name="percent"/> scales it before armor (splash).</summary>
+    /// <summary>
+    /// Damage of one hit after armor; <paramref name="percent"/> scales it before armor (splash), and so does a
+    /// counter (<see cref="RuleSet.Counters"/>) of the attacker's type against the target's.
+    /// </summary>
     private int DamageAgainst(Entity attacker, Entity target, int percent = 100)
     {
         var damage = attacker switch
@@ -449,6 +473,11 @@ public sealed partial class GameSimulation
             BuildingEntity b => b.Stats.Damage + _players[b.Owner].WeaponsBonus,
             _ => 0,
         };
+        if (attacker is UnitEntity a && target is UnitEntity t && Rules.Counters.Count > 0)
+        {
+            damage = damage * (100 + Rules.CounterBonus(a.Type, t.Type)) / 100;
+        }
+
         damage = damage * percent / 100;
         var armor = target switch
         {

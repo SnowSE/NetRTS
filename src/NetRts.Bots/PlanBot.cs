@@ -40,6 +40,9 @@ public sealed record BotPlan
 
     /// <summary>At most one fighter per this many ticks (0 = as fast as the barracks and grubs allow).</summary>
     public int ArmyEveryTicks { get; init; }
+
+    /// <summary>Farms to keep, where the rules have them, once the grubs in sight of the Command Center run low (0 = none).</summary>
+    public int Farms { get; init; }
 }
 
 /// <summary>
@@ -93,14 +96,38 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
         Defend(view, turn);
         TrainWorkers(view, turn);
         FollowBuildOrder(view, turn);
+        PlantFarms(view, turn);
         turn.FinishAbandonedSites();
         Research(turn);
         TrainSiege(view, turn);
         TrainArmy(view, turn);
         CommandArmy(view, turn);
+        turn.ReplantFarms();
         turn.GatherIdleWorkers(GatherStyle.InSightNearCommandCenter);
 
         return turn.Commands;
+    }
+
+    /// <summary>Grubs left within this many tiles of the Command Center, below <see cref="FarmsBelowGrubs"/>, call for farms.</summary>
+    private const int HomeRadius = 10;
+
+    private const int FarmsBelowGrubs = 1500;
+
+    /// <summary>Plants the plan's farms one at a time once the patches near home run low.</summary>
+    private void PlantFarms(BotView view, BotTurn turn)
+    {
+        if (Plan.Farms == 0 || view.Rules.Farm is null)
+        {
+            return;
+        }
+
+        var cc = view.CommandCenter!;
+        var have = view.MyBuildings.Count(b => b.Type == BuildingType.Farm) + _memory.PendingCount(view, BuildingType.Farm);
+        var nearby = view.State.Resources.Where(d => BotView.Dist(d.X, d.Y, cc.X, cc.Y) <= HomeRadius).Sum(d => d.Remaining);
+        if (have < Plan.Farms && nearby < FarmsBelowGrubs)
+        {
+            turn.TryBuild(BuildingType.Farm, SitePreference.TowardCenter, oneAtATime: true);
+        }
     }
 
     private void Defend(BotView view, BotTurn turn)

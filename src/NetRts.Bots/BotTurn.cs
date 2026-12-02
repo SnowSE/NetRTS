@@ -257,6 +257,36 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
     }
 
     /// <summary>Sends every idle worker not used this tick to dig, spreading them over the piles.</summary>
+    /// <summary>
+    /// Sends a worker to replant each of our dug-out farms that nobody is on the way to, while the grubs last: the
+    /// nearest one that isn't carrying, building or already used this tick.
+    /// </summary>
+    public void ReplantFarms()
+    {
+        if (View.Rules.Farm is not { } farm)
+        {
+            return;
+        }
+
+        foreach (var empty in View.MyBuildings.Where(b => b.Type == BuildingType.Farm && b.Completed && b.Grubs == 0 && !View.Workers.Any(w => w.TargetId == b.Id)))
+        {
+            var worker = View.Workers
+                .Where(w => !_claimed.Contains(w.Id) && !Memory.IsBuilder(w.Id) && w.Carrying == 0 && w.Activity is UnitActivity.Idle or UnitActivity.Gathering or UnitActivity.Waiting)
+                .MinBy(w => BotView.Dist(w.X, w.Y, empty.X, empty.Y));
+            if (CheckBudget(farm.ReplantCost) is not null || worker is null)
+            {
+                return;
+            }
+
+            Add(new CommandRequest { Type = CommandType.Gather, UnitIds = [worker.Id], TargetId = empty.Id });
+            Claim(worker.Id);
+            Budget -= farm.ReplantCost;
+        }
+    }
+
+    /// <summary>How many tiles further off a farm counts as, against a patch, when picking a pile to dig.</summary>
+    private const int FarmWalk = 6;
+
     public void GatherIdleWorkers(GatherStyle style)
     {
         var assigned = View.Workers
@@ -290,6 +320,12 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
             haul = d => dropOffs.Min(b => BotView.Dist(b.X, b.Y, d.X, d.Y));
         }
 
+        // Our farms with grubs in them are piles too, though slower to dig: they rank as if a walk further off.
+        var farms = View.MyBuildings.Where(b => b.Type == BuildingType.Farm && b.Completed && b.Grubs > 0)
+            .Select(b => new KnownDeposit(b.Id, b.X, b.Y, b.Grubs!.Value)).ToList();
+        piles = [.. piles, .. farms];
+        int FarmPenalty(KnownDeposit d) => farms.Contains(d) ? FarmWalk : 0;
+
         foreach (var worker in View.Workers.Where(w => w.Activity == UnitActivity.Idle && !_claimed.Contains(w.Id)))
         {
             if (piles.Count == 0)
@@ -298,7 +334,7 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
             }
 
             var deposit = piles
-                .OrderBy(d => haul(d) + (3 * assigned.GetValueOrDefault(d.Id)))
+                .OrderBy(d => haul(d) + FarmPenalty(d) + (3 * assigned.GetValueOrDefault(d.Id)))
                 .ThenBy(d => d.Id)
                 .First();
             Add(new CommandRequest { Type = CommandType.Gather, UnitIds = [worker.Id], TargetId = deposit.Id });

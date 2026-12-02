@@ -141,6 +141,58 @@ public class RuleSetTests
         Assert.Equal(maxHp - splashDamage, sim.Find(beside)!.Value.Hp);   // 40 damage, half of it splashes
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(50, 5)]
+    public void A_tower_shot_splashes_onto_enemy_units_around_its_target(int percent, int splashDamage)
+    {
+        var sim = TestGames.New(rules: GameRules.Classic with { Name = "test", TowerSplashPercent = percent });
+        sim.SpawnBuilding(0, BuildingType.GuardTower, 10, 10);
+        // Workers: no armor, and they don't shoot back.
+        var target = sim.SpawnUnit(1, UnitType.Worker, 13, 10);
+        var beside = sim.SpawnUnit(1, UnitType.Worker, 14, 11);   // within 1 of the target
+        var away = sim.SpawnUnit(1, UnitType.Worker, 13, 13);     // 3 from it
+        var friend = sim.SpawnUnit(0, UnitType.Worker, 12, 11);   // the tower's own side
+        var hp = GameRules.Units[UnitType.Worker].MaxHp;
+
+        sim.Step();
+
+        Assert.Equal(hp - 10, sim.Find(target)!.Value.Hp);
+        Assert.Equal(hp - splashDamage, sim.Find(beside)!.Value.Hp);
+        Assert.Equal(hp, sim.Find(away)!.Value.Hp);
+        Assert.Equal(hp, sim.Find(friend)!.Value.Hp);
+    }
+
+    [Theory]
+    [InlineData(false, 12 - 1)]
+    [InlineData(true, 18 - 1)]
+    public void A_counter_adds_its_bonus_before_armor(bool counters, int damage)
+    {
+        var rules = GameRules.Classic with { Name = "test", Counters = counters ? [new Counter(UnitType.Archer, UnitType.Soldier, 50)] : [] };
+        var sim = TestGames.New(rules: rules);
+        var archer = sim.SpawnUnit(0, UnitType.Archer, 10, 10);
+        var soldier = sim.SpawnUnit(1, UnitType.Soldier, 13, 10);
+        var scout = sim.SpawnUnit(1, UnitType.Scout, 13, 13);
+        sim.SubmitOne(0, TestGames.AttackTarget(soldier, archer)).AssertAccepted();
+
+        sim.Step();
+
+        Assert.Equal(GameRules.Units[UnitType.Soldier].MaxHp - damage, sim.Find(soldier)!.Value.Hp);
+        Assert.Equal(GameRules.Units[UnitType.Scout].MaxHp, sim.Find(scout)!.Value.Hp);
+        Assert.Equal(counters ? 50 : 0, rules.CounterBonus(UnitType.Archer, UnitType.Soldier));
+        Assert.Equal(0, rules.CounterBonus(UnitType.Soldier, UnitType.Archer));   // one way only
+    }
+
+    [Fact]
+    public void The_spring_draft_publishes_its_counters_and_classic_has_none()
+    {
+        var spring = GameRules.SpringDraft.ToDto();
+        Assert.Contains(spring.Counters!, c => c == new CounterDto(UnitType.Archer, UnitType.Soldier, 50));
+        Assert.True(spring.TowerSplashPercent > 0);
+        Assert.Null(GameRules.ToDto().Counters);
+        Assert.Equal(0, GameRules.ToDto().TowerSplashPercent);
+    }
+
     [Fact]
     public void The_spring_draft_is_a_named_rule_set_that_differs_from_classic()
     {

@@ -7,19 +7,13 @@ import { ruleSets, rolloutLine, springIsDefault, SPRING } from './rulesets.js';
 const building = (rules, type) => rules.buildings.find((b) => b.type === type) ?? {};
 const upgrade = (rules, type) => rules.upgrades.find((u) => u.type === type) ?? {};
 
-/** What a Command Center costs someone who owns `owned` already: base x (1 + percent/100)^owned, rounded down. */
-function hqCost(base, percent, owned) {
-  return Number((BigInt(base) * BigInt(100 + percent) ** BigInt(owned)) / BigInt(100) ** BigInt(owned));
-}
-
 /** The changes, by theme: [heading, [[title, text], ...]]. c = classic, s = spring. */
 function changes(c, s) {
   const tower = building(s, 'GuardTower'), oldTower = building(c, 'GuardTower');
   const rapid = upgrade(s, 'RapidFire');
   const siege = upgrade(s, 'SiegeEngineering'), oldSiege = upgrade(c, 'SiegeEngineering');
-  const hqBase = building(s, 'CommandCenter').cost;
-  const hqPercent = s.extraCommandCenterCostPercent ?? 0;
-  const prices = [0, 1, 2, 3].map((n) => fmt(hqCost(hqBase, hqPercent, n))).join(', ');
+  const counters = (s.counters ?? []).map((c) => `${unitName(c.attacker)}s hit ${unitName(c.target)}s`);
+  const counterBonus = s.counters?.[0]?.bonusPercent;
   const room = s.units.filter((u) => u.occupancy).map((u) => `${unitName(u.type)} ${u.occupancy}`).join(', ');
   const farm = s.farm;
   return [
@@ -29,13 +23,14 @@ function changes(c, s) {
       [`${s.minersPerEdge} dig from each cell`, `${s.minersPerEdge} workers dig from each cell beside a patch, and others there wait their turn. A worker bumped away looks within sight for a free spot, and stops if there isn’t one.`],
     ]],
     [say('Ore', 'Grubs'), [
-      ['Patches grow back', `A patch below its starting amount regrows ${(s.regrowPartsPerMillion / 10000).toLocaleString()}% of what it holds every tick, never past where it started. Dig one to 0 and it’s gone.`],
       farm ? [`${buildingName('Farm')}s`, `A farm: ${fmt(building(s, 'Farm').cost)} to build, grows ${fmt(farm.grubs)} ${ORE}, dug ${farm.gatherPerTick} a tick (a patch: ${s.economy.gatherPerTick}). When it’s empty, send a worker to replant it for ${fmt(farm.replantCost)}.`] : null,
       ['Spoils', `Flatten an enemy building and bank ${s.spoilsPercent}% of what it cost.`],
-      ['Every HQ costs more', `Each costs ${hqPercent}% more than the one before: ${prices}.`],
+    ]],
+    ['Fight', [
+      counters.length ? ['Counters', `Some units hit others ${counterBonus}% harder: ${counters.join(', ')}. Bring the right mix, or bring the units that beat theirs.`] : null,
     ]],
     ['Defense', [
-      [`A slower ${plainBuildingName('GuardTower')}`, `It fires every ${tower.attackCooldown} ticks (was ${oldTower.attackCooldown === 1 ? 'every tick' : `every ${oldTower.attackCooldown}`}) and costs ${fmt(tower.cost)} (was ${fmt(oldTower.cost)}). New class: ${upgradeName('RapidFire')}, ${fmt(rapid.cost)} ${ORE}. ${(rapid.effect ?? '').replace(/^Guard towers/, `${plainBuildingName('GuardTower')}s`)}.`],
+      [`A ${plainBuildingName('GuardTower')} for crowds`, `It fires every ${tower.attackCooldown} ticks (was ${oldTower.attackCooldown === 1 ? 'every tick' : `every ${oldTower.attackCooldown}`}) and costs ${fmt(tower.cost)} (was ${fmt(oldTower.cost)}), but each shot also hits every enemy unit next to its target for ${s.towerSplashPercent}% of the damage: a few raiders slip past, a packed army pays. New class: ${upgradeName('RapidFire')}, ${fmt(rapid.cost)} ${ORE}. ${(rapid.effect ?? '').replace(/^Guard towers/, `${plainBuildingName('GuardTower')}s`)}.`],
       ['Tougher buildings', `${upgradeName('Fortify1')}: ${upgrade(s, 'Fortify1').effect} (was ${upgrade(c, 'Fortify1').effect.replace(' for all completed buildings', '')}).`],
     ]],
     ['Siege', [
@@ -78,6 +73,7 @@ export function mountSpring(root) {
               <li>The API stays at <code>/api/v1</code> and every command works the same.</li>
               <li>Read the numbers for the match you’re in from <code>GET /api/v1/matches/{id}/rules</code>, not <code>/api/v1/rules</code>: a match can be played under either rule set.</li>
               <li>To opt a match in, send <code>"settings": { "rules": "${SPRING}" }</code> when you create it. <code>GET /api/v1/rulesets</code> lists the choices.</li>
+              <li>New in the rules: <code>counters</code> (who hits whom harder), <code>towerSplashPercent</code>, <code>shellSplashPercent</code>, <code>cellCapacity</code> and each unit’s <code>occupancy</code>.</li>
               <li>New in state: a worker waiting its turn to dig shows activity <code>Waiting</code>; a farm has <code>grubs</code> left; scores have a <code>bank</code>.</li>
             </ul>
             <p class="small muted">Draft: the numbers may still change before the season. The <a href="#/api">API page</a> has every call.</p>

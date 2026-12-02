@@ -22,7 +22,7 @@ public sealed class RusherBot() : PlanBot("rusher", new BotPlan
     SiegeCount = 2,
 });
 
-/// <summary>Greedy economy, towers for safety, upgrades, then a big late push.</summary>
+/// <summary>Greedy economy, towers for safety, upgrades, farms once home runs low, then a big late push.</summary>
 public sealed class EconomistBot() : PlanBot("economist", new BotPlan
 {
     TargetWorkers = 18,
@@ -40,6 +40,7 @@ public sealed class EconomistBot() : PlanBot("economist", new BotPlan
     ArmyMix = [UnitType.Soldier, UnitType.Archer, UnitType.Archer],
     AttackThreshold = 18,
     AllInTick = 1200,
+    Farms = 4,
 });
 
 /// <summary>Middle of the road: steady economy, mixed army, a couple of upgrades, waves of ten.</summary>

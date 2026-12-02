@@ -48,6 +48,20 @@ public sealed record RulesDto
     public int ShellSplashPercent { get; init; }
 
     /// <summary>
+    /// Percent of a guard tower's damage (before armor) dealt to every other enemy unit on the cell its target
+    /// stands in and the 8 cells around it. Left out when 0.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int TowerSplashPercent { get; init; }
+
+    /// <summary>
+    /// Unit types that hit some others harder: an attacker of <c>attacker</c>'s type does <c>bonusPercent</c>
+    /// more damage (before armor) to a unit of <c>target</c>'s type. Left out when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CounterDto>? Counters { get; init; }
+
+    /// <summary>
     /// Points one cell holds. A unit standing in a cell takes its type's <c>occupancy</c>; a unit that stops
     /// where there isn't room is bumped to the nearest cell that has it. Left out when 0 (units share tiles freely).
     /// </summary>
@@ -72,6 +86,9 @@ public sealed record RulesDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FarmRulesDto? Farm { get; init; }
 }
+
+/// <summary>One unit type's edge over another: it deals <see cref="BonusPercent"/> more damage (before armor) to units of <see cref="Target"/>'s type.</summary>
+public sealed record CounterDto(UnitType Attacker, UnitType Target, int BonusPercent);
 
 /// <summary>A farm holds <see cref="Grubs"/> when finished or replanted; workers dig it like a patch, at <see cref="GatherPerTick"/>.</summary>
 public sealed record FarmRulesDto

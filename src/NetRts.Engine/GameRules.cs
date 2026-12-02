@@ -35,6 +35,9 @@ public sealed record BuildingStats(
 
 public sealed record UpgradeStats(int Cost, int ResearchTicks, UpgradeType? Requires, string Effect);
 
+/// <summary>Units of type <paramref name="Attacker"/> deal <paramref name="BonusPercent"/> more damage (before armor) to units of type <paramref name="Target"/>.</summary>
+public sealed record Counter(UnitType Attacker, UnitType Target, int BonusPercent);
+
 /// <summary>A farm holds <paramref name="Grubs"/> when finished or replanted, and gives them up <paramref name="GatherPerTick"/> at a time.</summary>
 public sealed record FarmRules(int Grubs, int ReplantCost, int GatherPerTick);
 
@@ -87,6 +90,26 @@ public sealed record RuleSet
 
     /// <summary>Percent of a shell's damage (before armor) dealt on the 8 tiles around where it lands. 0 = none.</summary>
     public int ShellSplashPercent { get; init; }
+
+    /// <summary>Percent of a guard tower's damage (before armor) dealt to every other enemy unit within 1 tile of its target. 0 = none.</summary>
+    public int TowerSplashPercent { get; init; }
+
+    /// <summary>Which unit types hit which others harder, and by how much. Empty = none.</summary>
+    public IReadOnlyList<Counter> Counters { get; init; } = [];
+
+    /// <summary>The percent more damage a unit of type <paramref name="attacker"/> deals to one of type <paramref name="target"/>.</summary>
+    public int CounterBonus(UnitType attacker, UnitType target)
+    {
+        foreach (var c in Counters)
+        {
+            if (c.Attacker == attacker && c.Target == target)
+            {
+                return c.BonusPercent;
+            }
+        }
+
+        return 0;
+    }
 
     /// <summary>
     /// Points one cell holds; a unit standing in it takes <see cref="UnitStats.Occupancy"/>. 0 = no limit (units
@@ -207,6 +230,8 @@ public sealed record RuleSet
         SpoilsPercent = SpoilsPercent,
         RegrowPartsPerMillion = RegrowPartsPerMillion,
         ShellSplashPercent = ShellSplashPercent,
+        TowerSplashPercent = TowerSplashPercent,
+        Counters = Counters.Count > 0 ? Counters.Select(c => new CounterDto(c.Attacker, c.Target, c.BonusPercent)).ToList() : null,
         CellCapacity = CellCapacity,
         MinersPerEdge = MinersPerEdge,
         ScoreNetWorth = ScoreNetWorth,
@@ -287,6 +312,18 @@ public static class GameRules
         [UnitType.Trebuchet] = 9,
     };
 
+    /// <summary>
+    /// The spring rules' counters, so no one unit wins every fight: soldiers run down scouts, scouts get in
+    /// among archers and under a trebuchet's minimum range, archers shoot soldiers before they close.
+    /// </summary>
+    public static readonly IReadOnlyList<Counter> SpringCounters =
+    [
+        new(UnitType.Soldier, UnitType.Scout, 50),
+        new(UnitType.Scout, UnitType.Archer, 50),
+        new(UnitType.Scout, UnitType.Trebuchet, 50),
+        new(UnitType.Archer, UnitType.Soldier, 50),
+    ];
+
     private static readonly BuildingStats SpringFarm = new(Cost: 100, BuildWork: 30, MaxHp: 300, Armor: 0, Vision: 3, Damage: 0, Range: 0, AttackCooldown: 0,
         StorageBonus: 0, IsDropOff: false, Produces: [], CanResearch: false, Requires: []);
 
@@ -343,9 +380,9 @@ public static class GameRules
     };
 
     /// <summary>
-    /// The spring 2027 rules as drafted: slower, dearer guard towers with the RapidFire upgrade, cheaper
-    /// siege with splashing shells, stronger Fortify, spoils, dearer extra Command Centers and regrowing
-    /// grub patches. Numbers are still being tuned with netrts-sim.
+    /// The spring 2027 rules as drafted: cells with room for so many units, slower, dearer guard towers whose
+    /// shots splash (with the RapidFire upgrade), unit types that counter others, cheaper siege with
+    /// splashing shells, stronger Fortify, farms and spoils. Numbers are still being tuned with netrts-sim.
     /// </summary>
     public static RuleSet SpringDraft { get; } = MakeSpringDraft();
 
@@ -373,9 +410,9 @@ public static class GameRules
             Title = "Spring 2027 (draft)",
             FortifyBonusPerTier = 2,
             SpoilsPercent = 50,
-            ExtraHqCostPercent = 25,
-            RegrowPartsPerMillion = 200,
             ShellSplashPercent = 50,
+            TowerSplashPercent = 50,
+            Counters = SpringCounters,
             MinersPerEdge = 2,
             ScoreNetWorth = true,
             Notes =
@@ -391,8 +428,8 @@ public static class GameRules
                 "Digging: at most minersPerEdge workers dig from one cell at once, shared by every patch or farm beside it; others there wait their turn (activity Waiting). A worker leaving to drop off gives up its spot. A worker bumped away from its patch looks within its vision for a cell with a free spot, and goes idle if there is none.",
                 "Farms: a finished farm holds farm.grubs, dug like a patch at farm.gatherPerTick (plus Harvesting). An empty farm stays standing; its workers move on. Gather on your own empty farm replants it when the worker gets there, for farm.replantCost.",
                 "Destroying an enemy building banks spoilsPercent of its cost for you (storage permitting). Spoils count in your bank, not in economy (grubs gathered).",
-                "Each Command Center you own (finished or under construction) makes the next cost extraCommandCenterCostPercent more than the one before: base x (1 + percent/100)^owned, rounded down (400, 500, 625, 781, 976...).",
-                "A deposit below its starting amount regrows regrowPartsPerMillion millionths of what it holds every tick, never past its starting amount. One mined to 0 is gone.",
+                "A guard tower's shot also hits every other enemy unit on its target's tile and the 8 tiles around it, for towerSplashPercent of the damage (before armor).",
+                "Counters: a unit of a counter's attacker type deals bonusPercent more damage (before armor) to units of its target type.",
             ],
         };
     }

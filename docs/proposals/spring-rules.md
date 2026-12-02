@@ -1,6 +1,6 @@
 # Plan: spring-semester rule changes (cell occupancy, mining slots, trebuchet blast)
 
-Status: **built, being tuned** (interview started 2026-11-02; rounds 3 and 4 decided 2026-11-26). Target: spring semester 2027.
+Status: **built, being tuned** (interview started 2026-11-02; rounds 3 and 4 decided 2026-11-26; student feedback round 6, 2026-12-02). Target: spring semester 2027.
 
 > Built on branch `spring-rules`; test server https://netrts-spring.azurewebsites.net runs the `spring-draft` rule set.
 > Tune with `netrts-sim` (see `src/NetRts.Sim`).
@@ -102,6 +102,33 @@ patches.
     standing, holds its share of the cell it ends each tick in. A walker that ends a tick in a full cell is
     bumped to the nearest cell with room, toward where it's going, and keeps its route when it can. Found in a
     16-Formics prod test, where armies of 20-29 soldiers marched in one cell.
+
+## Round 6 (2026-12-02): student feedback
+
+Students voted on the draft in Discord. Up: cell room, farms, splash, spoils, Fortify. Asked: what is the
+goal? (Answer: even out strategies, so no one thing dominates.) Against: the HQ price rise (narrows
+strategies), regrowth (farms already do that job), and slowing the tower (a big army already walks through
+towers). New ideas: unit counters, keeping unlimited stacking so splash can punish a blob, a second
+currency for farms, farms as a way to turtle.
+
+Prod replays (140 matches with 2+ student bots, re-simulated; 132 reproduce exactly) answer the tower
+question: towers made 26% of all kills, and 66% of their victims were attacking (52% soldiers, 19%
+workers); 61% of the towers destroyed fell to 16 or more enemies within 6 tiles, after about 6 kills each.
+Towers aren't farming lone workers; they trade well against everything and lose to crowds.
+
+26. **No HQ price rise** (`extraCommandCenterCostPercent` 0): the simulations showed it barely changed
+    anything (0.7 to 0.5 extra HQs a game). The mechanic stays in the engine as an option.
+27. **No regrowth** (`regrowPartsPerMillion` 0): farms are the visible, chosen answer to dry patches.
+28. **Bell Tower shots splash** (`towerSplashPercent` 50): every other enemy unit within 1 tile of the
+    target takes half the damage (before armor). Keeps cooldown 3 and cost 150: weaker against a trickle,
+    stronger against a crowd. Cell room caps a 3x3 at 81 soldiers, so packing is still a risk, as students
+    asked, without one shell or shot deciding a fight.
+29. **Counters** (`counters`, +50% before armor): Soldier > Scout, Scout > Archer, Scout > Trebuchet
+    (inside its minimum range), Archer > Soldier. Students are asked to argue the graph.
+30. **No second currency**: farms trade grubs now for grubs later; a currency would change every bot's state
+    and commands for one building.
+31. **Economist farms**: the Economist house bot keeps up to 4 farms once the patches near home drop under
+    1,500 grubs (`PlanBot.Farms`), and every plan bot and Block Bot digs its own farms and replants them.
 
 ## Open questions (round 2)
 
@@ -215,3 +242,23 @@ game under every variant. Formics game lengths are bimodal (~700 or ~1,300 ticks
   tick, replanting at 150) are all within noise of 300 / 1 / 75, so those stay. Raising the dig rate to 3 to
   make up for the digging limit isn't needed. The leader at tick 300 wins less often under spring rules (8-42%
   vs 42-67% classic): less snowballing. Economist and Balanced never build farms, so their farm rows match.
+- Round 6 (2026-12-02; no HQ price rise or regrowth, tower splash 50%, counters, farming Economist; 4-player
+  mirrors, 48 games each; mean length / tick-limit games / tower kill share):
+
+  | variant | Formics | Economist | Balanced | Rusher |
+  |---|---|---|---|---|
+  | classic | 1,065 / 0% / 4% | 1,248 / 17% / 12% | 1,332 / 8% / 12% | 996 / 0% / 0% |
+  | **spring** | **1,277 / 17% / 5%** | **996 / 0% / 7%** | **1,204 / 0% / 4%** | **1,019 / 0% / 0%** |
+  | spring, tower splash 0 | 1,172 / 0% / 2% | 952 / 0% / 5% | 1,170 / 0% / 4% | same |
+  | spring, tower splash 25 | 1,288 / 17% / 2% | 906 / 0% / 5% | 1,252 / 0% / 3% | same |
+  | spring, tower splash 100 | 1,411 / 25% / 13% | 1,215 / 25% / 12% | 1,437 / 8% / 6% | same |
+  | spring + HQ rise + regrowth | 1,254 / 17% / 6% | 1,015 / 0% / 6% | 1,296 / 0% / 4% | 1,000 / 0% / 0% |
+
+  Tower splash 50% gives towers back some of their share without classic's stalemates, except in Formics
+  mirrors, where 8 of 48 games now reach the clock (Formics doesn't yet know shots splash, so it still
+  walks its army in packed). 100% is too much. Dropping the HQ rise and regrowth changes little; without the
+  HQ rise Formics builds 2.1 extra HQs a game instead of 1.1. Counters change nothing for Formics (all
+  soldiers) and little for Rusher (14 vs 13 trebuchets at +100%); the house bots don't pick units by
+  counters, so only students' bots will show what they do. The Economist builds 3 farms a game and digs 7%
+  more than in classic. In 2-player games it already beats Balanced and Rusher every time, with or without
+  farms, so these games can't say whether farms make turtling viable.
