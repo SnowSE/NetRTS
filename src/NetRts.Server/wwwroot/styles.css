@@ -1784,12 +1784,67 @@ a.owner:hover { text-decoration: underline; }
 .rules-notice h2 { margin: 2px 0 6px; }
 .rules-notice p { margin: 0; }
 .kicker { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-.spring-page { max-width: 880px; display: grid; gap: 32px; }
-.spring-page header { display: grid; gap: 10px; }
-.spring-page header p { margin: 0; }
-.spring-page section h2 { margin-bottom: 12px; }
-.spring-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-.spring-list li { border: 1px solid var(--line); background: var(--panel); padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
-.spring-list h3 { font-size: 1.05rem; }
-.spring-list p { margin: 0; }
-.spring-bot { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+/* #/spring-rules: a rulebook sheet. A blue masthead, then a card per change, each with a small picture. */
+.spring-page {
+  --sp-blue: var(--brand, #1f4e9e);
+  --sp-orange: var(--orange, #d4661b);
+  --sp-on-orange: #1d1206;
+  --sp-blue-soft: color-mix(in srgb, var(--sp-blue) 14%, var(--panel));
+  --sp-orange-soft: color-mix(in srgb, var(--sp-orange) 16%, var(--panel));
+  --sp-cell: color-mix(in srgb, var(--ink) 9%, var(--panel));
+  --sp-display: "Rockwell", "Roboto Slab", "Zilla Slab", "Georgia", serif;
+  --sp-data: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, monospace;
+  max-width: 1080px; display: grid; gap: 36px;
+}
+.sp-band { background: var(--sp-blue); color: #fff; border-radius: var(--radius-m); padding: clamp(24px, 4vw, 44px); display: grid; gap: 12px; }
+.sp-band h1 { font-family: var(--sp-display); font-weight: 700; font-size: clamp(2rem, 5.5vw, 3.2rem); line-height: 1.05; margin: 0; color: #fff; }
+.sp-band p { margin: 0; max-width: 64ch; }
+.sp-band a { color: #fff; font-weight: 700; }
+.sp-eyebrow { font-family: var(--sp-data); font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.85; }
+.sp-lede { font-size: 1.1rem; }
+.sp-draft { justify-self: start; background: var(--sp-orange); color: var(--sp-on-orange); font-weight: 700; font-size: 0.85rem; padding: 4px 12px; border-radius: var(--radius-m); }
+.spring-page section > h2 { font-family: var(--sp-display); font-size: 1.6rem; margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.spring-page section > h2 small { font-family: var(--font); font-size: 0.9rem; font-weight: 400; color: var(--muted); }
+.sp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+.sp-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 20px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.sp-card h3 { margin: 0; font-size: 1.15rem; line-height: 1.3; }
+.sp-card p { margin: 0; }
+.sp-chip { justify-self: start; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 8px; border-radius: var(--radius-s); background: var(--sp-blue-soft); color: var(--brand-hi, var(--sp-blue)); }
+.sp-chip.new { background: var(--sp-orange); color: var(--sp-on-orange); }
+.sp-legend { font-size: 0.82rem; color: var(--muted); }
+.spring-page .num { font-family: var(--sp-data); font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+.sp-was { color: var(--muted); text-decoration: line-through; font-family: var(--sp-data); }
+.sp-scroll { overflow-x: auto; }
+.sp-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.sp-table th, .sp-table td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sp-table th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+.sp-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.sp-row p { flex: 1 1 12rem; }
+.sp-blast { display: grid; grid-template-columns: repeat(3, 3.2rem); gap: 4px; }
+.sp-blast span { aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--radius-s); font-family: var(--sp-data); font-size: 0.8rem; font-weight: 700; background: var(--sp-orange-soft); color: var(--sp-orange); }
+.sp-blast span.hit { background: var(--sp-orange); color: var(--sp-on-orange); }
+.sp-blast.dig span.hit { font-family: var(--font); font-size: 0.72rem; background: var(--ore, var(--sp-orange)); color: var(--sp-on-orange); }
+.sp-cellfill { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; max-width: 18rem; }
+.sp-cellfill span { aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--radius-s); font-family: var(--sp-data); font-size: 0.7rem; font-weight: 700; color: #fff; }
+.sp-cellfill .w { background: var(--sp-blue); }
+.sp-cellfill .s { background: var(--sp-orange); color: var(--sp-on-orange); }
+.sp-path { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.88rem; }
+.sp-path span { background: var(--sp-blue-soft); padding: 4px 10px; border-radius: var(--radius-s); }
+.sp-path span.hot { background: var(--sp-orange-soft); font-weight: 700; }
+.sp-path em { color: var(--muted); font-style: normal; }
+.sp-ticks { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 10px; align-items: center; font-size: 0.85rem; }
+.sp-strip { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; max-width: 18rem; }
+.sp-strip i { aspect-ratio: 1; border-radius: 2px; background: var(--sp-cell); }
+.sp-strip i.on { background: var(--sp-orange); }
+.sp-split { display: flex; height: 2.25rem; border-radius: var(--radius-m); overflow: hidden; font-size: 0.85rem; font-weight: 700; }
+.sp-split span { display: grid; place-items: center; flex: 1 1 0; }
+.sp-split .keep { flex-grow: 0; background: var(--sp-orange); color: var(--sp-on-orange); }
+.sp-split .lost { background: var(--sp-cell); color: var(--muted); }
+.sp-cycle { max-width: 34rem; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px; align-items: center; text-align: center; font-size: 0.88rem; font-weight: 700; }
+.sp-cycle span { background: var(--sp-blue-soft); padding: 6px 4px; border-radius: var(--radius-s); }
+.sp-cycle em { color: var(--sp-orange); font-style: normal; font-family: var(--sp-data); font-size: 0.8rem; }
+.sp-bot { background: var(--panel); border: 1px solid var(--line); border-left: 6px solid var(--sp-blue); border-radius: var(--radius-m); padding: 20px; display: grid; gap: 10px; }
+.sp-bot h2 { font-family: var(--sp-display); margin: 0; }
+.sp-bot ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.sp-bot p { margin: 0; }
+.sp-bot code { overflow-wrap: anywhere; }
