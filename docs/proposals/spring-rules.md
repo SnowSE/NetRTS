@@ -2,7 +2,8 @@
 
 Status: **built, being tuned** (interview started 2026-11-02; rounds 3 and 4 decided 2026-11-26; student feedback round 6, 2026-12-02). Target: spring semester 2027.
 
-> Built on branch `spring-rules`; test server https://netrts-spring.azurewebsites.net runs the `spring-draft` rule set.
+> Built on branch `spring-rules`; prod runs the `spring-draft` rule set when a match opts in (`"rules": "spring-draft"`). The
+> separate test server (netrts-spring) was removed on 2026-12-02.
 > Tune with `netrts-sim` (see `src/NetRts.Sim`).
 > Images explaining the changes to students: [`docs/spring-rules/`](../spring-rules/README.md).
 
@@ -221,8 +222,8 @@ game under every variant. Formics game lengths are bimodal (~700 or ~1,300 ticks
   42% (vs 13% classic); spring Formics mean length 984 (was 893 before it bought them; classic 1,065). Splash 50%
   (rusher mirror, the only trebuchet user): mean 996 -> 1,204 alone, 1,112 -> 1,041 inside spring; no clear
   direction, nothing breaks.
-- Test server: https://netrts-spring.azurewebsites.net (rg-netrts-spring, B1, NetRts__Rules=spring-draft, SQLite
-  in /home, no Discord settings so nothing posts to the real server).
+- Test server: netrts-spring (rg-netrts-spring) ran the draft until 2026-12-02, when it was deleted; spring matches now run
+  on prod by opting in.
 - Round 4 (cells, digging spots, farms; 4-player mirrors, 48 games each; mean length / tick-limit games / grubs
   gathered per player):
 
