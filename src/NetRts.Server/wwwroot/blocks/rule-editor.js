@@ -18,6 +18,7 @@ export class RuleEditor extends EditorCore {
   constructor(root, opts) {
     super(root, opts);
     this.picker = null;    // { type: 'cond' | 'action', path, mode: 'replace' | 'add' | 'insert', at }
+    this.fresh = null;     // a rule just added: once its check is picked, the picker asks what it should do
     this.listen(root, 'keydown', (e) => {
       // A rule's grip moves it up and down with the arrow keys, for keyboards (and where dragging doesn't work).
       const ruleGrip = e.target.closest?.('[data-drag="rule"]');
@@ -123,9 +124,9 @@ export class RuleEditor extends EditorCore {
     this.listen(this.root, 'dragend', () => { this.dragStep = null; clearDrop(); });
   }
 
-  setProgram(program) { this.picker = null; super.setProgram(program); }
-  afterSession() { this.picker = null; }
-  afterReplace() { this.picker = null; }
+  setProgram(program) { this.picker = null; this.fresh = null; super.setProgram(program); }
+  afterSession() { this.picker = null; this.fresh = null; }
+  afterReplace() { this.picker = null; this.fresh = null; }
   commit(mutate, { keepPicker = false } = {}) {
     if (!keepPicker) this.picker = null;
     return super.commit(mutate);
@@ -159,6 +160,7 @@ export class RuleEditor extends EditorCore {
         const i = act === 'insert-rule' ? Number(b.dataset.i) : this.program.rules.length;
         if (!this.insertRule(i, R(C.count('fighters', '>=', 8), A.attack()))) return;
         this.picker = { type: 'cond', path: `rules.${i}.when` };
+        this.fresh = i;
         this.render();
         this.root.querySelector(`.bb-rule[data-rule="${i}"]`)?.scrollIntoView({ block: 'nearest' });
         this.focusPicker();
@@ -172,7 +174,15 @@ export class RuleEditor extends EditorCore {
     const pk = this.picker;
     if (!pk || !canWrap(this.program, pk.path, d.kind)) return;
     if (pk.type === 'cond') {
-      this.placeCond(pk.path, choiceNode('cond', d, at(this.program, pk.path)));
+      const i = this.fresh;
+      if (!this.placeCond(pk.path, choiceNode('cond', d, at(this.program, pk.path)))) return;
+      // A new rule asks what to do next, so it doesn't stay the placeholder attack by accident.
+      if (i != null && pk.path === `rules.${i}.when`) {
+        this.fresh = null;
+        this.picker = { type: 'action', path: `rules.${i}.do.0`, mode: 'replace', fresh: true };
+        this.render();
+        this.focusPicker();
+      }
       return;
     }
     const node = choiceNode('action', d);
@@ -287,6 +297,6 @@ export class RuleEditor extends EditorCore {
     });
     if (pk.type === 'cond') return html`${head('Pick a check')}${body}`;
     if (pk.mode !== 'replace' && fullRule(at(this.program, pk.path))) return html`${head('Add something to do')}<p class="small muted">${why.steps()}</p>`;
-    return html`${head(pk.mode === 'add' ? 'Add something to do' : pk.mode === 'insert' ? `Add a step before step ${pk.at + 1}` : 'Pick an action')}${body}`;
+    return html`${head(pk.mode === 'add' ? 'Add something to do' : pk.mode === 'insert' ? `Add a step before step ${pk.at + 1}` : pk.fresh ? 'Then what should it do?' : 'Pick an action')}${body}`;
   }
 }

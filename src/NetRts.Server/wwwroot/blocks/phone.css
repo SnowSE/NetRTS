@@ -325,6 +325,7 @@ html.bb-phone-tabs:has(.bb-rs-wrap:not([hidden])) .bb-snack { top: calc(56px + e
 .bb-cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bb-cd { min-height: 64px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-width: 1.5px; border-radius: 12px; text-align: left; font-weight: 700; font-size: 15px; line-height: 1.2; }
 .bb-cd > svg { flex: none; color: var(--muted); }
+.bb-cd > img { flex: none; width: 34px; height: 34px; object-fit: contain; margin: -4px 0; }
 .bb-cd.art { flex-direction: column; justify-content: flex-end; text-align: center; gap: 4px; min-height: 104px; padding: 6px 4px 8px; font-size: 14px; }
 .bb-cd.art img { width: 56px; height: 56px; object-fit: contain; }
 .bb-cd.art.wide { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; min-height: 56px; padding: 6px 12px; text-align: left; }

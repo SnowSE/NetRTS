@@ -4,6 +4,7 @@ import { api, html, raw, setHtml, patchHtml, displayName, outcomeText, mountScop
 import { say, buildingName } from '../lore.js';
 import { openMatchFeed } from '../matchfeed.js';
 import { mount3d } from '../3d/mount.js';
+import { LEVELS } from '../3d/pace.js';
 import { sidePanel } from './split.js';
 import { getStrategy, putStrategy, newStrategy, matchRecords, recordMatch, player, authed, themed, clone, prefs, setPref } from './store.js';
 import { RULES, LIMITS, sameProgram } from './program.js';
@@ -294,12 +295,20 @@ export function mountCockpit(main, matchId) {
       <div class="bb-row-btns bb-res-btns"><a class="btn start" href="#/blocks">Play again</a><a class="btn ghost" href="#/blocks/edit/${strategy?.id ?? ''}">Edit strategy</a><a class="btn ghost" href="#/match/${matchId}">Watch the replay</a></div>`;
   }
 
+  /** The 3D view's level of detail, picked from a list (Auto finds what this phone can keep smooth). */
+  function pickQuality() {
+    const sub = { auto: 'Adjusts to keep it smooth', low: 'Easiest on the battery', ultra: 'Fast phones only' };
+    tabs.sheets.list('Picture', Object.entries(LEVELS).map(([q, l]) => ({
+      label: l.name, sub: sub[q], on: view3d?.quality === q, fn: () => { view3d?.setQuality(q); renderViewTools(); },
+    })));
+  }
+
   /** The ⋯ sheet on a phone: sound, picture, how rules work, versions, the spectator view, the old layout, give up. */
   function menuItems() {
     const active = summary?.status === 'Active';
     const items = [];
     if (audio) items.push({ label: audio.settings.muted ? 'Sound: off' : 'Sound: on', sub: 'Tap to turn it ' + (audio.settings.muted ? 'on' : 'off'), fn: () => { audio.unlock(); audio.set('muted', !audio.settings.muted); renderViewTools(); } });
-    if (view3d) items.push({ label: `Picture: ${view3d.qualityName}`, sub: 'Tap for the next setting', fn: () => { view3d.cycleQuality(); renderViewTools(); } });
+    if (view3d) items.push({ label: `Picture: ${view3d.qualityName}`, sub: 'How much detail the 3D view draws', fn: pickQuality });
     items.push({ label: 'How rules work', sub: howRulesText(), fn: () => {} });
     const vs = status?.versions ?? [];
     const now = vs.find((v) => v.version === status?.version);
@@ -402,7 +411,7 @@ export function mountCockpit(main, matchId) {
       },
       onState: (s) => {
         lastState = s;
-        view3d?.setState(s);
+        if (!hidden3d()) view3d?.setState(s);
         view2d?.setState(s);
         if (pickedId != null) renderBuildingCard();
         if (!homed) goHome();
@@ -428,6 +437,7 @@ export function mountCockpit(main, matchId) {
       scope.cleanup(v.dispose);
       ({ view3d, audio } = v);
       stop3d = v.dispose;
+      restOffScreen(view3d);
     } catch (e) {
       await setFlat(true);
       setMsg(`The 3D view couldn’t start here (${e?.message || 'no WebGL'}), so this is the 2D map.`);
@@ -442,6 +452,32 @@ export function mountCockpit(main, matchId) {
     view3d.onQualityChange = renderViewTools;
     view3d.onPickBuilding = (b) => { pickedId = b?.id ?? null; pickedLast = b; renderBuildingCard(true); };
     renderViewTools();
+  }
+
+  /** A phone on the Rules tab: the 3D view is out of sight. */
+  function hidden3d() { return tabs.phone() && root.dataset.tab === 'rules'; }
+
+  /**
+   * While the Rules tab hides it, the 3D view draws nothing and takes no states (a phone's battery, and no
+   * battle sounds from a match nobody is looking at). Its clock keeps to the wall clock, and on the way
+   * back it gets the newest state as a jump, so everything stands where it is now.
+   */
+  function restOffScreen(v) {
+    const draw = v.frame.bind(v);
+    let resting = false;
+    v.frame = () => {
+      if (hidden3d()) {
+        resting = true;
+        v.clock.getDelta();
+        v.gameMs = performance.now();
+        return;
+      }
+      if (resting) {
+        resting = false;
+        if (lastState) v.setState(lastState);
+      }
+      draw();
+    };
   }
 
   /**

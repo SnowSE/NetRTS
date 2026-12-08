@@ -17,7 +17,15 @@ const SWITCH_NAMES = ['Attack!', 'Defend!', 'Expand!', 'Tech up!'];
 const TABS = { 'My stuff': ['mine', 'My stuff'], 'The enemy': ['enemy', 'Enemy'], Time: ['time', 'Time'], Switches: ['switches', 'Switches'],
   Combine: ['combine', 'Combine'], Train: ['train', 'Train'], Build: ['build', 'Build'], Army: ['army', 'Army'] };
 const STATE_WORD = { firing: 'Firing', waiting: 'Waiting', idle: 'Not now', off: 'Off' };
-const ICON_FOR = { count: 'count', grubsLeft: 'count', minute: 'clock', always: 'clock', switch: 'setSwitch', and: 'plus', or: 'plus', not: 'plus' };
+const ICON_FOR = {
+  count: 'count', grubsLeft: 'count', minute: 'clock', always: 'clock', switch: 'setSwitch', and: 'plus', or: 'plus', not: 'plus',
+  enemyNearBase: 'defend', seeEnemy: 'scout', enemies: 'enemy', underAttack: 'attack', hqHealth: 'retreat',
+};
+/** A check's card picture: the art of what it counts (your workers, fighters, a building), else a line picture. */
+function condPic(d) {
+  const art = d.kind === 'count' ? artFor({ workers: 'Worker', fighters: 'Soldier' }[d.what] ?? d.what) : null;
+  return art ? html`<img src="${art}" width="34" height="34" alt="" loading="lazy">` : lineIcon(ICON_FOR[d.kind] ?? 'enemy', 24);
+}
 const X = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 const BACK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 
@@ -432,7 +440,7 @@ export class RuleSheet {
       const name = d.kind === 'train' ? unitWord(d.unit) : d.kind === 'build' ? bWord(d.building)
         : { trainMix: 'a mix of fighters, in turn', trainCounter: 'what beats their army' }[d.kind] ?? plain(it.label).replace(/[{}]/g, '');
       const pic = src ? html`<img src="${src}" width="56" height="56" alt="" loading="lazy">`
-        : pk.type === 'action' ? stepArt(d, 30) : lineIcon(ICON_FOR[d.kind] ?? 'enemy', 24);
+        : pk.type === 'action' ? stepArt(d, 30) : condPic(d);
       return html`<button type="button" class="bb-cd${art ? ' art' : ''}${d.kind === 'trainCounter' || d.kind === 'trainMix' ? ' wide' : ''}" data-rs="card" data-g="${gi}" data-k="${k}" data-pick="${d.kind}" ${raw(d.kind === 'count' || d.kind === 'underAttack' ? `data-what="${esc(d.what)}"` : '')}>${pic}<span>${name}</span></button>`;
     };
     const heading = pk.mode === 'draft' ? '' : html`<h3>${pk.type === 'cond' ? 'Check something else' : pk.mode === 'add' ? 'Add something to do' : 'Do something else'}</h3>`;
