@@ -55,6 +55,35 @@ public sealed class BotView
     /// <summary>Distance in moves: diagonal steps count as one, so it's the larger of the two gaps.</summary>
     public static int Dist(int x1, int y1, int x2, int y2) => Math.Max(Math.Abs(x1 - x2), Math.Abs(y1 - y2));
 
+    /// <summary>This tile, or the nearest one on the map.</summary>
+    public (int X, int Y) OnMap(int x, int y) => (Math.Clamp(x, 0, Map.Width - 1), Math.Clamp(y, 0, Map.Height - 1));
+
+    // Against splashing towers an attack goes in as five groups, two tiles apart, rather than one crowd.
+    private static readonly (int X, int Y)[] Spread = [(0, 0), (2, 0), (-2, 0), (0, 2), (0, -2)];
+
+    /// <summary>
+    /// Fighters heading for a spot, in groups with where each goes. Where the rules splash tower shots, they go as
+    /// five groups (by id, so a re-order doesn't shuffle them) to spots two tiles apart around it, so one shot can't
+    /// catch the lot; otherwise as one group to the spot. Empty for no fighters.
+    /// </summary>
+    public IReadOnlyList<(IReadOnlyList<UnitDto> Group, (int X, int Y) Spot)> SpreadOut(IReadOnlyList<UnitDto> fighters, (int X, int Y) spot)
+    {
+        ArgumentNullException.ThrowIfNull(fighters);
+        if (fighters.Count == 0)
+        {
+            return [];
+        }
+
+        if (Rules.TowerSplashPercent <= 0)
+        {
+            return [(fighters, spot)];
+        }
+
+        return fighters.GroupBy(u => u.Id % Spread.Length).OrderBy(g => g.Key)
+            .Select(g => ((IReadOnlyList<UnitDto>)[.. g], OnMap(spot.X + Spread[g.Key].X, spot.Y + Spread[g.Key].Y)))
+            .ToList();
+    }
+
     public int UnitCost(UnitType type) => Rules.Units.First(u => u.Type == type).Cost;
 
     /// <summary>What <paramref name="type"/> costs us now: each Command Center we own makes the next one dearer.</summary>

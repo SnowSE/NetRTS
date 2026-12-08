@@ -7,7 +7,7 @@ import { ICON } from './icons.js';
 import {
   C, A, LIMITS, knows, canCombine, condDepth, condHeight, byDefault,
   OPS, UNITS, FIGHTERS, BUILDINGS, UPGRADES, WHAT, WHO, SITES, TARGETS, SCOUT_TARGETS, EXPAND_BUILDINGS, VOCAB,
-  ENEMY_WHAT, ATTACKABLE, ON_OFF, unitWord, bWord, upgradeInfo,
+  ENEMY_WHAT, ATTACKABLE, ON_OFF, unitWord, bWord, upgradeInfo, onlyIn, COUNTERS, HAS_FARMS,
 } from './program.js';
 
 // ------------------------------------------------------------------ limits
@@ -84,7 +84,7 @@ export function condParts(program, c, path, { select, number } = LIVE) {
 }
 
 /** Which color family an action belongs to: train, build, army or switch (as the choices group them). */
-export const actionFamily = (kind) => (['train', 'trainMix'].includes(kind) ? 'train'
+export const actionFamily = (kind) => (['train', 'trainMix', 'trainCounter'].includes(kind) ? 'train'
   : ['build', 'research', 'expand'].includes(kind) ? 'build' : kind === 'setSwitch' ? 'switch' : 'army');
 
 /** An action's words and inputs ("attack", [the enemy base], "with", [all fighters]). */
@@ -95,8 +95,9 @@ export function actionParts(program, a, path, { select, number, live } = LIVE) {
     case 'trainMix': return parts('train in turn', html`
       ${(a.units || []).map((u, i) => html`${select(path, 'units', u, FIGHTERS().map((t) => [t, unitWord(t)]), `Unit ${i + 1} of the mix`, { i })}${live && a.units.length > 1 ? html`<button type="button" class="bb-icon small" data-act="mix-del" data-path="${path}" data-i="${i}" data-k="mixdel|${path}|${i}" aria-label="Remove unit ${i + 1} from the mix">−</button>` : ''}`)}
       ${live && a.units.length < LIMITS().maxMixUnits ? html`<button type="button" class="bb-icon small" data-act="mix-add" data-path="${path}" data-k="mixadd|${path}" aria-label="Add a unit to the mix">+</button>` : ''}`);
-    case 'build': return parts('build a', html`${select(path, 'building', a.building, BUILDINGS().map((b) => [b, bWord(b)]), 'Which building')}${select(path, 'site', a.site ?? byDefault('site'), SITES(), 'Where')}`);
-    case 'research': return parts(say('research', 'take the class'), select(path, 'upgrade', a.upgrade, UPGRADES().map((u) => { const info = upgradeInfo(u); return [u, info ? `${upgradeName(u)}: ${info.short}` : upgradeName(u)]; }), 'Which upgrade'));
+    case 'trainCounter': return parts('train what beats their army', '');
+    case 'build': return parts('build a', html`${select(path, 'building', a.building, BUILDINGS().map((b) => [b, bWord(b) + onlyIn(b)]), 'Which building')}${select(path, 'site', a.site ?? byDefault('site'), SITES(), 'Where')}`);
+    case 'research': return parts(say('research', 'take the class'), select(path, 'upgrade', a.upgrade, UPGRADES().map((u) => { const info = upgradeInfo(u); return [u, (info ? `${upgradeName(u)}: ${info.short}` : upgradeName(u)) + onlyIn(u)]; }), 'Which upgrade'));
     case 'attack': return parts('attack', html`${select(path, 'target', a.target ?? byDefault('target'), TARGETS(), 'Attack what')}<span>with</span> ${number(path, a.percent ?? 100, 100, 'Percent of them to send', 'percent', 1)} <span>% of</span> ${select(path, 'who', a.who ?? byDefault('who'), WHO(), 'Who attacks')}`);
     case 'setSwitch': return parts('turn', html`${select(path, 'name', a.name, switchChoices(program, a.name), 'Which switch')}${select(path, 'on', String(a.on !== false), ON_OFF(), 'On or off')}`);
     case 'defend': return parts('defend with', select(path, 'who', a.who ?? byDefault('who'), WHO(), 'Who defends'));
@@ -141,7 +142,8 @@ export function choiceGroups(type, program) {
       group('Combine', [item('both this and…', { kind: 'and' }), item('either this or…', { kind: 'or' }), item('not this', { kind: 'not' })], { combine: true }),
     ]
     : [
-      group('Train', UNITS().map((t) => item(null, { kind: 'train', unit: t })).concat([item(null, { kind: 'trainMix' })])),
+      group('Train', UNITS().map((t) => item(null, { kind: 'train', unit: t }))
+        .concat([item(null, { kind: 'trainMix' }), COUNTERS() ? item(null, { kind: 'trainCounter' }) : null])),
       group('Build', BUILDINGS().filter((b) => b !== 'CommandCenter')   // a new HQ is an expansion
         .map((b) => item(null, { kind: 'build', building: b }))
         .concat([item(null, { kind: 'research' }), item(null, { kind: 'expand' })])),
@@ -233,6 +235,7 @@ export function ruleFooter(ed, r, i) {
       const info = upgradeInfo(a.upgrade);
       return info ? html`<p class="bb-note"><b>${upgradeName(a.upgrade)}</b>: ${info.detail}. <span class="muted">${info.meta}</span></p>` : '';
     })}
+    ${(r.do || []).some((a) => a.kind === 'trainCounter') ? counterNote() : ''}
     <p class="bb-live" hidden></p>
     ${ed.session?.index === i ? html`
       <div class="bb-save-row">
@@ -251,7 +254,21 @@ export const switchListHtml = (program) => (program.switches.length
 export const newSwitchHtml = (program) => (fullSwitches(program) ? html`<p class="small muted">${why.switches()}</p>` : html`
   <span class="bb-new-switch"><label class="visually-hidden" for="bb-new-switch">New switch name</label><input id="bb-new-switch" type="text" maxlength="${LIMITS().maxSwitchNameLength}" placeholder="New switch, e.g. Attack!"><button type="button" class="bb-opt" data-act="new-switch">Add</button></span>`);
 
+/** Under a "train what beats their army" step: who beats whom, from the rules. */
+function counterNote() {
+  const c = COUNTERS();
+  if (!c) return html`<p class="bb-note">These rules have no counters, so this step never trains anything.</p>`;
+  const beats = new Map();
+  for (const { attacker, target } of c.list) beats.set(attacker, [...(beats.get(attacker) ?? []), unitWord(target, true)]);
+  const bonus = [...new Set(c.list.map((x) => x.bonusPercent))].map((p) => `+${p}%`).join(' or ');
+  const said = [...beats].map(([who, targets]) => `${unitWord(who, true)} beat ${targets.join(' and ')}`).join('; ')
+    .replace(/^./, (ch) => ch.toUpperCase());
+  return html`<p class="bb-note"><b>Counters</b>: it trains the one that beats the enemy fighter you've seen most. ${said} (${bonus} damage).
+    ${c.title ? html`<span class="muted">${c.title} only</span>` : ''}</p>`;
+}
+
 /** The note under the rules on how they run. */
 export const howRulesRun = () => html`<p class="small muted">Rules are checked top to bottom, every tick. Higher rules get first pick of ${ORE} and fighters.
-  Two things happen on their own: idle workers dig ${ORE}, and half-built buildings get finished.</p>`;
+  ${HAS_FARMS() ? html`Three things happen on their own: idle workers dig ${ORE} (from your ${bWord('Farm')}s too), half-built buildings get finished, and dug-out ${bWord('Farm')}s get replanted.`
+    : html`Two things happen on their own: idle workers dig ${ORE}, and half-built buildings get finished.`}</p>`;
 

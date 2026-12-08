@@ -574,13 +574,26 @@ public sealed partial class FormicsBot
         });
     }
 
+    /// <summary>Soldiers, with an archer in every <see cref="FormicsTuning.ArcherEvery"/> and a counter in every <see cref="FormicsTuning.CounterEvery"/>.</summary>
+    private UnitType NextFighter(HiveTick hive)
+    {
+        if (_tune.CounterEvery > 0 && _fighterCursor % _tune.CounterEvery == _tune.CounterEvery - 1
+            && hive.Turn.EnemyCounter() is (_, { } counter)
+            && hive.View.Rules.Units.First(u => u.Type == counter).ProducedAt == BuildingType.Barracks)
+        {
+            return counter;
+        }
+
+        return _tune.ArcherEvery > 0 && _fighterCursor % _tune.ArcherEvery == _tune.ArcherEvery - 1 ? UnitType.Archer : UnitType.Soldier;
+    }
+
     private void TrainFighters(HiveTick hive)
     {
         var view = hive.View;
         var rally = RallyPoint(hive);
         foreach (var barracks in view.MyBuildings.Where(b => b.Type == BuildingType.Barracks && b.Completed && b.Production.Count < 2).OrderBy(b => b.Production.Count))
         {
-            var type = _tune.ArcherEvery > 0 && _fighterCursor % _tune.ArcherEvery == _tune.ArcherEvery - 1 ? UnitType.Archer : UnitType.Soldier;
+            var type = NextFighter(hive);
             var cost = view.UnitCost(type);
             if (Budget(hive) - (_emergency || _rushed ? 0 : hive.Reserved) < cost)
             {

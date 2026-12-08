@@ -205,6 +205,7 @@ public sealed partial class BlockBot
         {
             "train" => Train(a.Unit!.Value),
             "trainMix" => TrainMix(rule, action, a.Units!),
+            "trainCounter" => TrainCounter(),
             "build" => Build(a.Building!.Value, Enum.TryParse<SitePreference>(a.Site ?? Defaults.Site, true, out var site) ? site : SitePreference.TowardCenter),
             "research" => Research(a.Upgrade!.Value),
             "attack" => Attack(a.Who ?? Defaults.Who, a.Target ?? Defaults.Target, a.Percent),
@@ -240,6 +241,31 @@ public sealed partial class BlockBot
             return outcome;
         }
 
+        /// <summary>Trains the unit that beats the enemy fighter seen most (BotTurn.EnemyCounter).</summary>
+        private Outcome TrainCounter()
+        {
+            if (view.Rules.Counters is not { Count: > 0 })
+            {
+                return Outcome.Fail(_ => "these rules have no counters.");
+            }
+
+            if (turn.EnemyCounter() is not { } found)
+            {
+                return Outcome.Fail(_ => "you haven't seen any enemy fighters yet.");
+            }
+
+            var (seen, counter) = found;
+            if (counter is not { } beats)
+            {
+                return Outcome.Fail(w => $"nothing beats {w.Unit(seen, 2)}.");
+            }
+
+            var trained = Train(beats);
+            return trained.Did ? trained with { Text = w => $"training {An(w.Unit(beats))} to beat their {w.Unit(seen, 2)}" } : trained;
+        }
+
+        private static string An(string word) => ("aeiouAEIOU".Contains(word[0], StringComparison.Ordinal) ? "an " : "a ") + word;
+
         private Outcome Build(BuildingType type, SitePreference preference)
         {
             Phrase name = w => w.Building(type);
@@ -252,6 +278,7 @@ public sealed partial class BlockBot
                 Attempt.TooExpensive(var cost, var have) => CantAfford(w => $"a {name(w)}", cost, have),
                 Attempt.NoSite => Outcome.Fail(w => $"there's no room near your HQ for a {name(w)}."),
                 Attempt.NoBuilder => Outcome.Fail(w => $"there's no free worker to build a {name(w)}."),
+                Attempt.NotInRules => Outcome.Fail(w => $"there are no {w.Group(type.ToString())} in these rules."),
                 var other => throw Unexpected(other),
             };
         }
@@ -268,6 +295,7 @@ public sealed partial class BlockBot
                 Attempt.NeedsBuilding(var lab) => Outcome.Fail(w => $"you need a {w.Building(lab)} to learn {name(w)}."),
                 Attempt.Busy(var lab) => Outcome.Fail(w => $"your {w.Building(lab)} is busy."),
                 Attempt.TooExpensive(var cost, var have) => CantAfford(name, cost, have),
+                Attempt.NotInRules => Outcome.Fail(w => $"{name(w)} isn't in these rules."),
                 var other => throw Unexpected(other),
             };
         }

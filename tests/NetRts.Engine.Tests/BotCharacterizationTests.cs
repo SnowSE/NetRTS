@@ -16,8 +16,6 @@ public class BotCharacterizationTests
 {
     private const int Ticks = 1200;
 
-    private static readonly RulesDto Rules = GameRules.ToDto();
-
     [Theory]
     [InlineData("rusher", "economist", 1, "AFA39928DF0CCC57")]
     [InlineData("rusher", "balanced", 1, "5518A6E1A6B0CF11")]
@@ -32,6 +30,19 @@ public class BotCharacterizationTests
     public void House_bots_play_the_same_commands(string bot0, string bot1, int seed, string expected)
     {
         var hash = PlayAndHash(seed, [HouseBots.Create(bot0), HouseBots.Create(bot1)], blocks: null);
+        Assert.Equal(expected, hash);
+    }
+
+    /// <summary>The same under the spring rules, where the bots farm, learn Campanology, train counters and spread out.</summary>
+    [Theory]
+    [InlineData("rusher", "economist", 1, "D4C6814BA18EC52C")]
+    [InlineData("economist", "balanced", 2, "EB95B97B8F7E955D")]
+    [InlineData("balanced", "rusher", 3, "01B6BE1E9029365A")]
+    [InlineData("poky", "sitter", 1, "243E792350A39288")]
+    [InlineData("formics", "balanced", 2, "7A82EA4E6EF41249")]
+    public void House_bots_play_the_same_commands_under_the_spring_rules(string bot0, string bot1, int seed, string expected)
+    {
+        var hash = PlayAndHash(seed, [HouseBots.Create(bot0), HouseBots.Create(bot1)], blocks: null, GameRules.SpringDraft);
         Assert.Equal(expected, hash);
     }
 
@@ -58,11 +69,12 @@ public class BotCharacterizationTests
         Assert.Equal(expected, hash);
     }
 
-    private static string PlayAndHash(int seed, IBotStrategy[] bots, BlockBot? blocks)
+    private static string PlayAndHash(int seed, IBotStrategy[] bots, BlockBot? blocks, RuleSet? rules = null)
     {
-        var sim = new GameSimulation(new Guid(seed, 0, 0, new byte[8]), new GameConfig { Seed = seed, MaxTicks = Ticks },
+        var sim = new GameSimulation(new Guid(seed, 0, 0, new byte[8]), new GameConfig { Seed = seed, MaxTicks = Ticks, Rules = rules ?? GameRules.Classic },
             [new PlayerSeat(new Guid(seed, 1, 0, new byte[8]), "p0"), new PlayerSeat(new Guid(seed, 2, 0, new byte[8]), "p1")]);
         var map = sim.Map.ToDto();
+        var rulesDto = sim.Rules.ToDto();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string s) => hash.AppendData(Encoding.UTF8.GetBytes(s + "\n"));
 
@@ -70,7 +82,7 @@ public class BotCharacterizationTests
         {
             for (var slot = 0; slot < bots.Length; slot++)
             {
-                var commands = bots[slot].Decide(new BotContext(sim.GetPlayerView(slot), map, Rules));
+                var commands = bots[slot].Decide(new BotContext(sim.GetPlayerView(slot), map, rulesDto));
                 Add($"{sim.Tick}/{slot}:{JsonSerializer.Serialize(commands, NetRtsClient.JsonOptions)}");
                 if (commands.Count > 0)
                 {

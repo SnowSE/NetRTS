@@ -43,4 +43,7 @@ public abstract record Attempt
 
     /// <summary>No worker free to build it.</summary>
     public sealed record NoBuilder : Attempt;
+
+    /// <summary>This match's rules don't have the building or upgrade (a farm or Campanology under classic, say).</summary>
+    public sealed record NotInRules : Attempt;
 }

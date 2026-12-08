@@ -215,7 +215,7 @@ def wait_for_start(api, match_id):
 
 def play(api, match_id):
     state = wait_for_start(api, match_id)  # the map only exists once the match has started
-    rules = api.call("GET", "/api/v1/rules")
+    rules = api.call("GET", f"/api/v1/matches/{match_id}/rules")   # the match's rules: classic or spring-draft
     game_map = api.call("GET", f"/api/v1/matches/{match_id}/map")
     bot = Bot(game_map, rules)
     log(f"Match started: slot {state['you']['slot']} on a {game_map['width']}x{game_map['height']} map")

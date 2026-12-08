@@ -403,15 +403,17 @@ public sealed partial class FormicsBot
             hive.Turn.Add(new CommandRequest { Type = CommandType.Attack, UnitIds = [.. ids], TargetId = target });
         }
 
-        if (free.Count > 0)
+        // On the attack against splashing towers, they go in spread out (see BotView.SpreadOut).
+        IReadOnlyList<(IReadOnlyList<UnitDto> Group, (int X, int Y) Spot)> moves = regroup ? (free.Count > 0 ? [(free, spot)] : []) : view.SpreadOut(free, spot);
+        foreach (var (some, at) in moves)
         {
             if (Boosted(hive))
             {
-                hive.Turn.Add(new CommandRequest { Type = CommandType.Attack, UnitIds = [.. free.Select(u => u.Id)], X = spot.X, Y = spot.Y });
+                hive.Turn.Add(new CommandRequest { Type = CommandType.Attack, UnitIds = [.. some.Select(u => u.Id)], X = at.X, Y = at.Y });
             }
             else
             {
-                hive.Turn.Order(free, CommandType.Attack, spot, retarget: !regroup);
+                hive.Turn.Order(some, CommandType.Attack, at, retarget: !regroup);
             }
         }
     }

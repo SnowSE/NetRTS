@@ -34,6 +34,7 @@ function pyAction(a) {
   switch (a?.kind) {
     case 'train': return `bot.train(${pyStr(a.unit)})`;
     case 'trainMix': return `bot.train_mix([${(a.units || []).map(pyStr).join(', ')}])`;
+    case 'trainCounter': return 'bot.train_counter()';
     case 'build': return `bot.build(${pyStr(a.building)}, place=${pyStr(a.site ?? byDefault('site'))})`;
     case 'research': return `bot.research(${pyStr(a.upgrade)})`;
     case 'attack': return `bot.attack(${(a.target ?? byDefault('target')) === 'nearestEnemy' ? 'bot.nearest_enemy()' : 'bot.enemy_base()'}, ${pyWho(a.who)}${a.percent && a.percent < 100 ? `, percent=${a.percent}` : ''})`;

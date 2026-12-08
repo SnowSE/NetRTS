@@ -45,6 +45,12 @@ public sealed class BotMemory(bool trackBuilders = true)
     /// <summary>The last move or attack order each unit got from <see cref="BotTurn.Order"/>.</summary>
     public Dictionary<int, LastOrder> LastOrders { get; } = [];
 
+    /// <summary>
+    /// The enemy's fighters (not workers) by type, as last seen: this tick's, or those of the last tick any were in
+    /// sight. Empty until the first one is seen.
+    /// </summary>
+    public IReadOnlyDictionary<UnitType, int> EnemyArmy { get; private set; } = new Dictionary<UnitType, int>();
+
     public void Update(BotView view)
     {
         ArgumentNullException.ThrowIfNull(view);
@@ -80,6 +86,12 @@ public sealed class BotMemory(bool trackBuilders = true)
         foreach (var id in _deposits.Values.Where(d => !listed.Contains(d.Id) && Visible(d.X, d.Y)).Select(d => d.Id).ToList())
         {
             _deposits.Remove(id);
+        }
+
+        var fighters = view.EnemyUnits.Where(u => u.Type != UnitType.Worker).ToList();
+        if (fighters.Count > 0)
+        {
+            EnemyArmy = fighters.GroupBy(u => u.Type).ToDictionary(g => g.Key, g => g.Count());
         }
 
         foreach (var site in _pendingSites.Where(kv => GivenUp(view, kv.Key, kv.Value.Tick, kv.Value.Builder)).Select(kv => kv.Key).ToList())

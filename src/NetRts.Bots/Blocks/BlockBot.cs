@@ -166,6 +166,7 @@ public sealed partial class BlockBot : IBotStrategy
             }
 
             turn.FinishAbandonedSites();
+            turn.ReplantFarms();
             turn.GatherIdleWorkers(GatherStyle.RememberedNearDropOff);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)

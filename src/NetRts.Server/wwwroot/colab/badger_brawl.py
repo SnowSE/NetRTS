@@ -170,7 +170,7 @@ def _ready():
             print("⏳ Waiting for every seat to fill...")
     if GAME_MAP is None:
         GAME_MAP = call("GET", f"matches/{match_id}/map")
-        rules = call("GET", "rules")
+        rules = call("GET", f"matches/{match_id}/rules")   # the match's own rules
         COST = {x["type"]: x["cost"] for x in rules["units"] + rules["buildings"] + rules["upgrades"]}
     return s
 

@@ -20,6 +20,7 @@ public sealed class RusherBot() : PlanBot("rusher", new BotPlan
     ArmyMix = [UnitType.Soldier, UnitType.Soldier, UnitType.Soldier, UnitType.Scout],
     AttackThreshold = 8,
     SiegeCount = 2,
+    Farms = 2,
 });
 
 /// <summary>Greedy economy, towers for safety, upgrades, farms once home runs low, then a big late push.</summary>
@@ -59,6 +60,7 @@ public sealed class BalancedBot() : PlanBot("balanced", new BotPlan
     ArmyMix = [UnitType.Soldier, UnitType.Soldier, UnitType.Archer],
     AttackThreshold = 10,
     AllInTick = 1500,
+    Farms = 2,
 });
 
 /// <summary>
@@ -74,12 +76,14 @@ public sealed class PokyBot() : PlanBot("poky", new BotPlan
     AttackThreshold = 3,
     HomeGuard = 3,
     ArmyEveryTicks = 20,
+    Farms = 1,
 });
 
-/// <summary>Only mines and never builds an army. A target for testing a first bot.</summary>
+/// <summary>Only mines (and, where the rules have farms, farms) and never builds an army. A target for testing a first bot.</summary>
 public sealed class SitterBot() : PlanBot("sitter", new BotPlan
 {
     TargetWorkers = 8,
     ArmyMix = [],
     AttackThreshold = 0,
+    Farms = 2,
 });

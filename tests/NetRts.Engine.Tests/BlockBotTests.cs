@@ -31,7 +31,7 @@ public class BlockBotTests
 
     internal static void Play(GameSimulation sim, IBotStrategy[] bots, Func<int, bool>? until = null, Action<int>? everyTick = null)
     {
-        var rules = GameRules.ToDto();
+        var rules = sim.Rules.ToDto();
         var map = sim.Map.ToDto();
         while (sim.Status == MatchStatus.Active && until?.Invoke(sim.Tick) != true)
         {

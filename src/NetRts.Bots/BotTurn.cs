@@ -106,6 +106,23 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
         return new Attempt.Done();
     }
 
+    /// <summary>
+    /// Where the rules have counters: the unit that hits hardest the enemy fighter we've seen most of (in
+    /// <see cref="BotMemory.EnemyArmy"/>; ties go to the type listed first), with that type. Counter is null when
+    /// the rules have no counters, no enemy fighter has been seen, or nothing counters the one seen most.
+    /// </summary>
+    public (UnitType Seen, UnitType? Counter)? EnemyCounter()
+    {
+        if (View.Rules.Counters is not { Count: > 0 } counters || Memory.EnemyArmy.Count == 0)
+        {
+            return null;
+        }
+
+        var seen = Memory.EnemyArmy.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key).First().Key;
+        var best = counters.Where(c => c.Target == seen).OrderByDescending(c => c.BonusPercent).ThenBy(c => c.Attacker).FirstOrDefault();
+        return (seen, best?.Attacker);
+    }
+
     // ------------------------------------------------------------ building
 
     /// <summary>
@@ -114,7 +131,11 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
     /// </summary>
     public Attempt TryBuild(BuildingType type, SitePreference preference, bool oneAtATime = false)
     {
-        var stats = View.Rules.Buildings.First(b => b.Type == type);
+        if (View.Rules.Buildings.FirstOrDefault(b => b.Type == type) is not { } stats)
+        {
+            return new Attempt.NotInRules();
+        }
+
         foreach (var required in stats.Requires.Where(r => !View.MyBuildings.Any(b => b.Type == r && b.Completed)))
         {
             return new Attempt.NeedsBuilding(required);
@@ -196,7 +217,11 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
             return new Attempt.InProgress(upgrade);
         }
 
-        var stats = View.Rules.Upgrades.First(u => u.Type == upgrade);
+        if (View.Rules.Upgrades.FirstOrDefault(u => u.Type == upgrade) is not { } stats)
+        {
+            return new Attempt.NotInRules();
+        }
+
         if (stats.Requires is { } req && !you.Upgrades.Contains(req))
         {
             return new Attempt.NeedsUpgrade(req);
@@ -256,7 +281,6 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
         }
     }
 
-    /// <summary>Sends every idle worker not used this tick to dig, spreading them over the piles.</summary>
     /// <summary>
     /// Sends a worker to replant each of our dug-out farms that nobody is on the way to, while the grubs last: the
     /// nearest one that isn't carrying, building or already used this tick.
@@ -287,6 +311,7 @@ public sealed class BotTurn(BotView view, BotMemory memory, bool reserveUnits = 
     /// <summary>How many tiles further off a farm counts as, against a patch, when picking a pile to dig.</summary>
     private const int FarmWalk = 6;
 
+    /// <summary>Sends every idle worker not used this tick to dig, spreading them over the piles (our farms among them).</summary>
     public void GatherIdleWorkers(GatherStyle style)
     {
         var assigned = View.Workers

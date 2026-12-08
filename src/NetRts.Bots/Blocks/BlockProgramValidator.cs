@@ -23,7 +23,7 @@ public static class BlockProgramValidator
 
     public static readonly IReadOnlyList<string> Ops = ["<", "<=", ">", ">=", "="];
     public static readonly IReadOnlyList<string> ConditionKinds = ["always", "enemyNearBase", "seeEnemy", "enemies", "underAttack", "hqHealth", "count", "grubsLeft", "minute", "switch", "and", "or", "not"];
-    public static readonly IReadOnlyList<string> ActionKinds = ["train", "trainMix", "build", "research", "attack", "defend", "retreat", "scout", "expand", "setSwitch"];
+    public static readonly IReadOnlyList<string> ActionKinds = ["train", "trainMix", "trainCounter", "build", "research", "attack", "defend", "retreat", "scout", "expand", "setSwitch"];
 
     /// <summary>What an enemies condition counts (of the enemies you can see).</summary>
     public static readonly IReadOnlyList<string> EnemyCountable = ["fighters", "workers", "buildings", .. Enum.GetNames<UnitType>().Where(t => t != nameof(UnitType.Worker)), .. Enum.GetNames<BuildingType>()];
@@ -219,6 +219,7 @@ public static class BlockProgramValidator
         {
             "train" => a.Unit is null ? "train what?" : null,
             "trainMix" => a.Units is not { Count: > 0 and <= MaxMixUnits } ? $"a mix has 1 to {MaxMixUnits} units." : null,
+            "trainCounter" => null,
             "build" => a.Building is null ? "build what?"
                 : a.Site is not null && !Enum.TryParse<SitePreference>(a.Site, true, out _) ? $"unknown place '{a.Site}'."
                 : null,

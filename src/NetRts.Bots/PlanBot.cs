@@ -43,6 +43,12 @@ public sealed record BotPlan
 
     /// <summary>Farms to keep, where the rules have them, once the grubs in sight of the Command Center run low (0 = none).</summary>
     public int Farms { get; init; }
+
+    /// <summary>
+    /// Where the rules have counters: one fighter in this many is the one that beats the enemy fighter seen most,
+    /// instead of the next in <see cref="ArmyMix"/> (0 = never).
+    /// </summary>
+    public int CounterEvery { get; init; } = 2;
 }
 
 /// <summary>
@@ -66,6 +72,13 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
     [
         (2, 0), (-2, 0), (0, 2), (0, -2), (2, 2), (-2, -2), (2, -2), (-2, 2),
         (3, 0), (-3, 0), (0, 3), (0, -3), (3, 3), (-3, -3), (3, -3), (-3, 3),
+    ];
+
+    // Against splashing towers: no two escort spots side by side, so one shot can't catch two of them.
+    private static readonly (int X, int Y)[] WideRing =
+    [
+        .. Ring[..8],
+        (4, 0), (-4, 0), (0, 4), (0, -4), (4, 4), (-4, -4), (4, -4), (-4, 4),
     ];
 
     // Build orders are kept for their full 40 ticks, even once the building appears.
@@ -98,7 +111,7 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
         FollowBuildOrder(view, turn);
         PlantFarms(view, turn);
         turn.FinishAbandonedSites();
-        Research(turn);
+        Research(view, turn);
         TrainSiege(view, turn);
         TrainArmy(view, turn);
         CommandArmy(view, turn);
@@ -180,16 +193,34 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
         }
     }
 
-    private void Research(BotTurn turn)
+    private void Research(BotView view, BotTurn turn)
     {
         // In plan order, skipping what's learned, being learned or still locked; wait for the first other one.
-        foreach (var upgrade in Plan.Upgrades)
+        foreach (var upgrade in UpgradeOrder(view.Rules))
         {
             if (turn.TryResearch(upgrade) is not (Attempt.AlreadyHave or Attempt.InProgress or Attempt.NeedsUpgrade))
             {
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// The plan's upgrades. Where the rules offer Campanology (towers that fire slower until it's learned, and
+    /// stronger Fortify), a plan that builds Bell Towers learns it after its first upgrade, and Fortify after Armor1.
+    /// </summary>
+    public IReadOnlyList<UpgradeType> UpgradeOrder(RulesDto rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        if (!Plan.BuildOrder.Any(s => s.Type == BuildingType.GuardTower) || !rules.Upgrades.Any(u => u.Type == UpgradeType.RapidFire))
+        {
+            return Plan.Upgrades;
+        }
+
+        List<UpgradeType> order = [.. Plan.Upgrades.Take(1), UpgradeType.RapidFire, .. Plan.Upgrades.Skip(1)];
+        var armor = order.IndexOf(UpgradeType.Armor1);
+        order.Insert(armor < 0 ? order.Count : armor + 1, UpgradeType.Fortify1);
+        return order;
     }
 
     /// <summary>Siege still to come: fewer trebuchets alive or in production than the plan wants.</summary>
@@ -233,7 +264,7 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
         // New units walk straight to where the army gathers.
         foreach (var barracks in view.MyBuildings.Where(b => b.Type == BuildingType.Barracks && b.Completed && b.Production.Count < 2))
         {
-            if (!turn.TryTrainAt(barracks, Plan.ArmyMix[_armyCursor % Plan.ArmyMix.Count]).Succeeded)
+            if (!turn.TryTrainAt(barracks, NextFighter(view, turn)).Succeeded)
             {
                 return;
             }
@@ -245,6 +276,21 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// The next in the plan's mix, except that where the rules have counters, one in <see cref="BotPlan.CounterEvery"/>
+    /// is the barracks unit that beats the enemy fighter seen most.
+    /// </summary>
+    private UnitType NextFighter(BotView view, BotTurn turn)
+    {
+        var planned = Plan.ArmyMix[_armyCursor % Plan.ArmyMix.Count];
+        if (Plan.CounterEvery <= 0 || _armyCursor % Plan.CounterEvery != Plan.CounterEvery - 1 || turn.EnemyCounter() is not (_, { } counter))
+        {
+            return planned;
+        }
+
+        return view.Rules.Units.First(u => u.Type == counter).ProducedAt == BuildingType.Barracks ? counter : planned;
     }
 
     private void CommandArmy(BotView view, BotTurn turn)
@@ -277,10 +323,10 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
             }
 
             var retarget = tick - _lastRetargetTick >= RetargetEveryTicks;
-            var ids = army.Where(u => retarget || u.Activity == UnitActivity.Idle).Select(u => u.Id).ToArray();
-            if (ids.Length > 0)
+            var sent = army.Where(u => retarget || u.Activity == UnitActivity.Idle).ToList();
+            foreach (var (group, spot) in view.SpreadOut(sent, target.Value))
             {
-                turn.Add(new CommandRequest { Type = CommandType.Attack, UnitIds = ids, X = target.Value.X, Y = target.Value.Y });
+                turn.Add(new CommandRequest { Type = CommandType.Attack, UnitIds = [.. group.Select(u => u.Id)], X = spot.X, Y = spot.Y });
             }
 
             if (retarget)
@@ -355,16 +401,17 @@ public class PlanBot(string name, BotPlan plan) : IBotStrategy
             return;
         }
 
-        // The ring is centerd a step ahead of the trebuchets, toward the target.
+        // The ring is centered a step ahead of the trebuchets, toward the target.
         var cx = (int)Math.Round(siege.Average(u => u.X));
         var cy = (int)Math.Round(siege.Average(u => u.Y));
         cx += Math.Sign(target.Value.X - cx);
         cy += Math.Sign(target.Value.Y - cy);
+        var ring = view.Rules.TowerSplashPercent > 0 ? WideRing : Ring;
         for (var i = 0; i < escorts.Count; i++)
         {
             var escort = escorts[i];
-            var (dx, dy) = Ring[i % Ring.Length];
-            var (x, y) = (Math.Clamp(cx + dx, 0, view.Map.Width - 1), Math.Clamp(cy + dy, 0, view.Map.Height - 1));
+            var (dx, dy) = ring[i % ring.Length];
+            var (x, y) = view.OnMap(cx + dx, cy + dy);
 
             // An escort already fighting near the siege keeps at it; one that wandered off or is idle falls in.
             var nearSiege = BotView.Dist(escort.X, escort.Y, cx, cy) <= 4;

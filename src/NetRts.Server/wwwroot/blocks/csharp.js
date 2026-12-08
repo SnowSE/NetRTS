@@ -36,6 +36,7 @@ function csAction(a) {
   switch (a?.kind) {
     case 'train': return `bot.Train(${csStr(a.unit)})`;
     case 'trainMix': return `bot.TrainMix([${(a.units || []).map(csStr).join(', ')}])`;
+    case 'trainCounter': return 'bot.TrainCounter()';
     case 'build': return `bot.Build(${csStr(a.building)}, ${csStr(a.site ?? byDefault('site'))})`;
     case 'research': return `bot.Research(${csStr(a.upgrade)})`;
     case 'attack': return `bot.Attack(${(a.target ?? byDefault('target')) === 'nearestEnemy' ? 'bot.NearestEnemy()' : 'bot.EnemyBase()'}, ${csWho(a.who)}${a.percent && a.percent < 100 ? `, percent: ${a.percent}` : ''})`;

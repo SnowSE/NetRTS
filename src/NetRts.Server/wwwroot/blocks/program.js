@@ -12,14 +12,42 @@ import { SNOW, say, unitName, upgradeName, buildingName, ORE, badgerize, spaced 
 // Everything below that reads them runs only once they're in.
 export let VOCAB = null;
 export let RULES = null;
+// A program can play under any of the server's rule sets (GET /api/v1/rulesets), so the menus also offer
+// what only the others have (a farm, an upgrade), marked with those rule sets' titles, and the counters
+// of the first that has them. Loaded with the rest; one that can't be fetched is left out.
+let EXTRA = { buildings: [], upgrades: [], onlyIn: {}, counters: null };
 let loading = null;
 export function loadVocabulary() {
   if (VOCAB && RULES) return Promise.resolve();
-  loading ??= Promise.all([api('/api/v1/blocks/vocabulary'), api('/api/v1/rules')])
-    .then(([vocab, rules]) => { VOCAB = vocab; RULES = rules; })
+  loading ??= Promise.all([api('/api/v1/blocks/vocabulary'), api('/api/v1/rules'), api('/api/v1/rulesets').catch(() => [])])
+    .then(async ([vocab, rules, sets]) => {
+      const others = await Promise.all((sets || []).filter((s) => !s.isDefault)
+        .map((s) => api(`/api/v1/rulesets/${encodeURIComponent(s.name)}`).then((r) => [s.title, r], () => null)));
+      VOCAB = vocab; RULES = rules; EXTRA = extras(rules, others.filter(Boolean));
+    })
     .finally(() => { loading = null; });
   return loading;
 }
+function extras(rules, others) {
+  const out = { buildings: [], upgrades: [], onlyIn: {}, counters: rules.counters?.length ? { title: null, list: rules.counters } : null };
+  for (const [title, r] of others) {
+    for (const key of ['buildings', 'upgrades']) {
+      for (const x of r[key] ?? []) {
+        if (rules[key].some((y) => y.type === x.type)) continue;
+        if (!out.onlyIn[x.type]) out[key].push(x);
+        (out.onlyIn[x.type] ??= []).push(title);
+      }
+    }
+    if (!out.counters && r.counters?.length) out.counters = { title, list: r.counters };
+  }
+  return out;
+}
+/** " · Spring 2027 (draft) only" for a building or upgrade the server's own rules don't have; else "". */
+export const onlyIn = (type) => (EXTRA.onlyIn[type] ? ` · ${EXTRA.onlyIn[type].join(', ')} only` : '');
+/** The counters a program may meet: { title (null when the server's own rules have them), list }, or null. */
+export const COUNTERS = () => EXTRA.counters;
+/** Whether some rule set has farms (for the note on what happens on its own). */
+export const HAS_FARMS = () => BUILDINGS().includes('Farm');
 
 /** maxRules, maxActionsPerRule, maxDepth, maxSwitches, maxNameLength, maxSwitchNameLength, maxNumber, maxMixUnits. */
 export const LIMITS = () => VOCAB.limits;
@@ -40,8 +68,8 @@ const byHint = (list, hint) => list
 export const UNITS = () => RULES.units.map((u) => u.type);
 /** The units that fight: the ones a rule can send ("who"). */
 export const FIGHTERS = () => UNITS().filter((t) => VOCAB.who.includes(t));
-export const BUILDINGS = () => byHint(RULES.buildings.map((b) => b.type), BUILDING_ORDER);
-export const UPGRADES = () => RULES.upgrades.map((u) => u.type);
+export const BUILDINGS = () => byHint([...RULES.buildings, ...EXTRA.buildings].map((b) => b.type), BUILDING_ORDER);
+export const UPGRADES = () => [...RULES.upgrades, ...EXTRA.upgrades].map((u) => u.type);
 const OP_WORDS = { '<=': '≤', '>=': '≥' };
 export const OPS = () => VOCAB.ops.map((o) => [o, OP_WORDS[o] ?? o]);
 
@@ -58,16 +86,18 @@ export const bWord = (t) => buildingName(t).replace(/^The /, '');
  * `detail` and `meta` for the line under the rule. Null until the rules are in.
  */
 export function upgradeInfo(type) {
-  const u = RULES?.upgrades?.find((x) => x.type === type);
+  const u = RULES?.upgrades?.find((x) => x.type === type) ?? EXTRA.upgrades.find((x) => x.type === type);
   if (!u) return null;
   const tier = /2$/.test(type) ? 2 : 1;
   const m = /^\+(\d+) (?:more )?(damage|armor|speed|ore)\b/.exec(u.effect ?? '');
   const n = m ? Number(m[1]) : 0;
-  const short = !m ? (type === 'SiegeEngineering' ? `unlocks ${unitWord('Trebuchet', true)}` : badgerize(u.effect))
+  // "Guard towers fire..." reads "Bell Towers fire..." in the Snow theme.
+  const towers = (t) => (SNOW ? t.replace(/\b[Gg]uard towers\b/g, `${bWord('GuardTower')}s`) : t);
+  const short = !m ? (type === 'SiegeEngineering' ? `unlocks ${unitWord('Trebuchet', true)}` : towers(badgerize(u.effect)))
     : `+${n}${tier > 1 ? ' more' : ''} ${m[2] === 'ore' ? `${n === 1 && SNOW ? 'grub' : ORE} per dig` : m[2]}`;
   let detail = badgerize(u.effect).replace(/\bore\b/g, ORE);
   if (SNOW) {
-    detail = detail.replace(/\bguard towers\b/g, `${bWord('GuardTower')}s`)
+    detail = towers(detail)
       .replace(/\bTrebuchets\b/g, unitWord('Trebuchet', true))
       .replace(/\b1 grubs\b/g, '1 grub');
   }
@@ -85,6 +115,7 @@ export function upgradeInfo(type) {
     `${u.researchTicks} ticks`,
     u.requires ? `after ${upgradeName(u.requires)}` : '',
     lab ? `at the ${bWord(lab)}` : '',
+    EXTRA.onlyIn[type] ? `${EXTRA.onlyIn[type].join(', ')} only` : '',
   ].filter(Boolean).join(' · ');
   return { short, detail, meta };
 }
@@ -141,6 +172,7 @@ export const C = {
 export const A = {
   train: (unit = 'Soldier') => ({ kind: 'train', unit }),
   trainMix: (units = ['Soldier', 'Soldier', 'Archer']) => ({ kind: 'trainMix', units }),
+  trainCounter: () => ({ kind: 'trainCounter' }),
   build: (building = 'Barracks', site = byDefault('site')) => ({ kind: 'build', building, site }),
   research: (upgrade = 'Weapons1') => ({ kind: 'research', upgrade }),
   // percent: the share of them to send (all of them when left out).

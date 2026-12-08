@@ -73,6 +73,7 @@ class Memory
     public int ScoutTurn { get; set; }
     public (int X, int Y)? ExploreGoal { get; set; }
     public Dictionary<int, int> LastRun { get; } = [];                         // rule number -> the tick it last did something
+    public Dictionary<string, int> EnemyArmy { get; private set; } = [];       // the enemy's fighters by type, as last seen (for TrainCounter)
 
     public const int HurtTicks = 5;   // something that lost health (or was destroyed) this recently is "under attack"
     Dictionary<(bool IsUnit, int Id), (string Type, int Hp)> _health = [];
@@ -114,6 +115,12 @@ class Memory
             Deposits.Remove(d.Id);   // we can see where it was, and it's not there: dug out
         }
 
+        var fighters = state.Units.Where(u => u.Owner != state.You.Slot && u.Type != "Worker").ToList();
+        if (fighters.Count > 0)
+        {
+            EnemyArmy = fighters.GroupBy(u => u.Type).ToDictionary(g => g.Key, g => g.Count());
+        }
+
         var standing = state.Buildings.Where(b => b.Owner == state.You.Slot).Select(b => (b.X, b.Y)).ToHashSet();
         foreach (var site in Pending.Where(p => standing.Contains(p.Key) || state.Tick - p.Value.Tick > PendingTicks).Select(p => p.Key).ToList())
         {
@@ -147,6 +154,7 @@ class Bot
     const int DefenseRadius = 10;   // an enemy this close to one of your buildings is "near your base"
     const int NearBase = 8;         // grubs this close to your HQ or a Co-op Store (ResourceDepot) are "near your base"
     const int RetargetTicks = 15;   // how often units heading for a target that may have moved are re-aimed
+    const int FarmWalk = 6;         // how many tiles further off a farm counts as, against a patch, when picking a pile to dig
 
     readonly State _state;
     readonly MapInfo _map;
@@ -390,10 +398,35 @@ class Bot
         return true;
     }
 
+    /// <summary>Trains the unit that beats the enemy fighter you've seen most (where the rules have counters).</summary>
+    public bool TrainCounter()
+    {
+        if (_rules.Counters is not { Count: > 0 } counters)
+        {
+            return Fail("these rules have no counters");
+        }
+
+        var army = _memory.EnemyArmy;
+        if (army.Count == 0)
+        {
+            return Fail("you haven't seen any enemy fighters yet");
+        }
+
+        var order = _rules.Units.Select(u => u.Type).ToList();
+        var seen = army.OrderByDescending(kv => kv.Value).ThenBy(kv => order.IndexOf(kv.Key)).First().Key;
+        var best = counters.Where(c => c.Target == seen).OrderByDescending(c => c.BonusPercent).ThenBy(c => order.IndexOf(c.Attacker)).FirstOrDefault();
+        return best == null ? Fail($"nothing beats {seen}s") : Train(best.Attacker);
+    }
+
     /// <summary>Builds one near your base (one of a kind at a time). place: TowardCenter, NearOre or TowardEnemy.</summary>
     public bool Build(string building, string place = "TowardCenter")
     {
-        var stats = _rules.Buildings.First(b => b.Type == building);
+        var stats = _rules.Buildings.FirstOrDefault(b => b.Type == building);
+        if (stats == null)
+        {
+            return Fail($"there are no {building}s in these rules");
+        }
+
         foreach (var need in stats.Requires.Where(r => !MyBuildings.Any(b => b.Type == r && b.Completed)))
         {
             return Fail($"a {building} needs a finished {need} first");
@@ -498,7 +531,12 @@ class Bot
             return Fail($"{upgrade} is already being learned");
         }
 
-        var stats = _rules.Upgrades.First(u => u.Type == upgrade);
+        var stats = _rules.Upgrades.FirstOrDefault(u => u.Type == upgrade);
+        if (stats == null)
+        {
+            return Fail($"{upgrade} isn't in these rules");
+        }
+
         if (stats.Requires != null && !you.Upgrades.Contains(stats.Requires))
         {
             return Fail($"{upgrade} needs {stats.Requires} first");
@@ -752,11 +790,37 @@ class Bot
         }
     }
 
-    /// <summary>Every idle worker digs, spread over the piles nearest a finished HQ or Co-op Store.</summary>
+    /// <summary>Sends a worker to replant each of your dug-out farms nobody is on the way to, while the grubs last.</summary>
+    public void ReplantFarms()
+    {
+        if (_rules.Farm == null)
+        {
+            return;
+        }
+
+        foreach (var farm in MyBuildings.Where(b => b.Type == "Farm" && b.Completed && b.Grubs == 0 && !Workers.Any(w => w.TargetId == b.Id)))
+        {
+            var worker = Workers.Where(w => !_used.Contains(w.Id) && w.Carrying == 0 && w.Activity is "Idle" or "Gathering" or "Waiting")
+                .OrderBy(w => Dist(w.X, w.Y, farm.X, farm.Y)).ThenBy(w => w.Id).FirstOrDefault();
+            if (worker == null || Ore < _rules.Farm.ReplantCost)
+            {
+                return;
+            }
+
+            Commands.Add(new Command("Gather") { UnitIds = [worker.Id], TargetId = farm.Id });
+            _used.Add(worker.Id);
+            Ore -= _rules.Farm.ReplantCost;
+        }
+    }
+
+    /// <summary>Every idle worker digs, spread over the piles nearest a finished HQ or Co-op Store, and your farms.</summary>
     public void GatherIdleWorkers()
     {
         var dropOffs = MyBuildings.Where(b => IsDropOff(b.Type) && b.Completed).ToList();
         var piles = _memory.Deposits.Values.Where(d => d.Remaining > 0).ToList();
+        // Your farms with grubs in them are piles too, though slower to dig: they rank as if a walk further off.
+        var farms = MyBuildings.Where(b => b.Type == "Farm" && b.Completed && b.Grubs > 0).Select(b => new Pile(b.Id, b.X, b.Y, b.Grubs.Value)).ToList();
+        piles.AddRange(farms);
         if (dropOffs.Count == 0 || piles.Count == 0)
         {
             return;
@@ -767,7 +831,7 @@ class Bot
         int Haul(Pile d) => dropOffs.Min(b => Dist(b.X, b.Y, d.X, d.Y));
         foreach (var w in Workers.Where(w => w.Activity == "Idle" && !_used.Contains(w.Id)))
         {
-            var pile = piles.OrderBy(d => Haul(d) + 3 * assigned.GetValueOrDefault(d.Id)).ThenBy(d => d.Id).First();
+            var pile = piles.OrderBy(d => Haul(d) + (farms.Contains(d) ? FarmWalk : 0) + 3 * assigned.GetValueOrDefault(d.Id)).ThenBy(d => d.Id).First();
             Commands.Add(new Command("Gather") { UnitIds = [w.Id], TargetId = pile.Id });
             assigned[pile.Id] = assigned.GetValueOrDefault(pile.Id) + 1;
         }
@@ -876,7 +940,7 @@ class Api
             Log("Waiting for the match to start...");
         }
 
-        var rules = await Get<Rules>("/api/v1/rules");
+        var rules = await Get<Rules>(url + "/rules");   // the match's rules: classic or spring-draft
         var map = await Get<MapInfo>(url + "/map");
         var memory = new Memory();
         var lastNotes = "";
@@ -888,6 +952,7 @@ class Api
             {
                 Strategy.MyRules(bot);
                 bot.FinishAbandonedSites();
+                bot.ReplantFarms();
                 bot.GatherIdleWorkers();
             }
 
@@ -978,13 +1043,15 @@ record State(int Tick, string Status, Me You, List<PlayerInfo> Players, List<str
 record Me(int Slot, int Resources, List<string> Upgrades, List<Learning> Researching);
 record Learning(string Upgrade);
 record Unit(int Id, int Owner, string Type, int X, int Y, string Activity, int Carrying, int? TargetId, Spot Destination, int Hp);
-record Building(int Id, int Owner, string Type, int X, int Y, bool Completed, List<Queued> Production, Learning Research, int Hp, int MaxHp);
+record Building(int Id, int Owner, string Type, int X, int Y, bool Completed, List<Queued> Production, Learning Research, int Hp, int MaxHp, int? Grubs);
 record Queued(string UnitType);
 record Pile(int Id, int X, int Y, int Remaining);
 record PlayerInfo(int Slot, string Name, bool Eliminated, Spot StartPosition);
 record Spot(int X, int Y);
 record MapInfo(int Width, int Height, List<string> Terrain);
-record Rules(List<UnitStats> Units, List<BuildingStats> Buildings, List<UpgradeStats> Upgrades, Economy Economy);
+record Rules(List<UnitStats> Units, List<BuildingStats> Buildings, List<UpgradeStats> Upgrades, Economy Economy, List<CounterInfo> Counters, FarmInfo Farm);
+record CounterInfo(string Attacker, string Target, int BonusPercent);
+record FarmInfo(int ReplantCost);
 record UnitStats(string Type, int Cost, string ProducedAt);
 record BuildingStats(string Type, int Cost, List<string> Requires, string RequiresUpgrade);
 record UpgradeStats(string Type, int Cost, string Requires);

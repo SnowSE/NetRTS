@@ -64,6 +64,12 @@ internal sealed record FormicsTuning
     /// <summary>One archer in this many fighters (0 = soldiers only).</summary>
     public int ArcherEvery { get; init; }
 
+    /// <summary>
+    /// Where the rules have counters: one fighter in this many is the barracks unit that beats the enemy fighter
+    /// seen most, when that isn't a soldier (0 = never).
+    /// </summary>
+    public int CounterEvery { get; init; } = 3;
+
     /// <summary>Guard towers by each Command Center, once the base is this many workers big.</summary>
     public int TowersPerBase { get; init; } = 2;
 

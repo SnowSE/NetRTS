@@ -52,7 +52,7 @@ public sealed record BlockConditionDto
 }
 
 /// <summary>
-/// An action. Kind is one of: train (Unit), trainMix (Units), build (Building, Site), research (Upgrade),
+/// An action. Kind is one of: train (Unit), trainMix (Units), trainCounter (the unit that beats the enemy fighter seen most, where the rules have counters), build (Building, Site), research (Upgrade),
 /// attack (Who, Target, Percent), defend (Who), retreat (Who), scout (Target: enemyBase or explore), expand (Building:
 /// ResourceDepot or CommandCenter, built beside the nearest grub pile you know of that isn't near one yet),
 /// setSwitch (Name, On: flips one of the program's switches, for the rules below it too).

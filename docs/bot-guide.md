@@ -409,6 +409,12 @@ plays either. Commands don't change; the new mechanics show up as extra fields, 
 | Fortify | +2 armor per tier | |
 | `scoreNetWorth` | true | Score = destruction + survival + **bank** (grubs you hold now; the score's `bank` field), not grubs ever gathered. `economy` is still reported, and breaks ties at the tick limit. |
 
+The house bots play the spring rules too: every one but the Formics plants farms once the patches near its
+Command Center run low (the Formics farm beside their drop-offs), the ones with Bell Towers (economist,
+balanced, Formics) learn RapidFire early and Fortify sooner, every other fighter they train (every third for
+the Formics) is the one that beats the enemy fighter they've seen most, and they attack in groups two tiles
+apart so one tower shot can't splash the lot.
+
 ## Scoring and victory
 
 - **Elimination** — a player with no Command Center (finished or under construction) is out. The
@@ -536,18 +542,20 @@ Discord first), `409 JOIN_NEXT_ROUND` (your league heat is over; join again for 
 Younger or newer players can build a bot from rule cards on the website (`#/blocks`, "Block Bot" in
 the menu) instead of writing code. A Block Bot program is data: rules checked top to bottom every
 tick, each a condition (`always`, `enemyNearBase`, `seeEnemy`, `enemies`, `underAttack`, `hqHealth`,
-`count`, `grubsLeft`, `minute`, `switch`, `and`, `or`, `not`) and actions (`train`, `trainMix`, `build`,
+`count`, `grubsLeft`, `minute`, `switch`, `and`, `or`, `not`) and actions (`train`, `trainMix`, `trainCounter`, `build`,
 `research`, `attack`, `defend`, `retreat`, `scout`, `expand`, `setSwitch`); `GET /api/v1/blocks/vocabulary`
 lists every word, choice, limit and default the server accepts, and the editor builds its menus from it.
 `enemies` counts the enemies you can see (`fighters`, `workers`, `buildings` or a type); `underAttack` is
 true while any of yours (`units`, `workers`, `fighters`, `buildings` or a type; `CommandCenter` is your
 HQ) lost health or was destroyed in the last 5 seconds; `hqHealth` is your HQ's health in percent.
-`attack` can take a `percent` (1–100) of `who`: those already heading for the target first, then the
+`trainCounter` trains the unit that beats the enemy fighter type seen most (as last seen), under rules
+with `counters`. `build` and `research` can name a building or upgrade only some rule sets have (a `Farm`,
+`RapidFire`); under rules without it the rule says so and waits. `attack` can take a `percent` (1–100) of `who`: those already heading for the target first, then the
 nearest, leaving the rest for the rules below. `setSwitch` (`name`, `on`) flips one of the program's
 switches, for the rules below it too. A rule with `once: true` runs (does at least one of its actions)
 only once a match, and one with `everySeconds` at most that often; editing a rule starts it over. Rules higher up get first pick of ore and fighters; idle
-workers mine (any deposit the bot has seen, even in the fog) and half-built buildings get finished on
-their own. `grubsLeft` adds up the ore left in deposits within 8 tiles of your Command Centers and
+workers mine (any deposit the bot has seen, even in the fog, and your farms), half-built buildings get finished
+and dug-out farms get replanted on their own. `grubsLeft` adds up the ore left in deposits within 8 tiles of your Command Centers and
 Resource Depots; `expand` builds a Resource Depot (or Command Center) beside the nearest deposit the
 bot has seen that isn't near one yet, and sends a scout exploring when it knows of none. The server plays the program, so the match keeps going when
 the page closes, and the player can swap in a new version or flip a switch while it runs. The shapes

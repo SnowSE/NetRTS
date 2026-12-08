@@ -41,6 +41,7 @@ NEAR_BASE = 8         # grubs this close to your HQ or a Co-op Store (ResourceDe
 RETARGET_TICKS = 15   # how often units heading for a target that may have moved are re-aimed
 PENDING_TICKS = 40    # how long a building we ordered counts before it shows up
 HURT_TICKS = 5        # something that lost health (or was destroyed) this recently is "under attack"
+FARM_WALK = 6         # how many tiles further off a farm counts as, against a patch, when picking a pile to dig
 
 
 def dist(ax, ay, bx, by):
@@ -66,6 +67,7 @@ class Memory:
         self.health = {}        # ("unit" or "building", id) -> (type, hp) last tick, to see what's being hurt
         self.hits = []          # (unit?, type, tick) for each of ours hurt or destroyed lately
         self.last_run = {}      # rule number -> the tick it last did something (only once / at most every N s)
+        self.enemy_army = {}    # the enemy's fighters by type, as last seen (for train_counter)
 
     def update(self, state):
         visible = set()
@@ -82,6 +84,9 @@ class Memory:
             if pile_id not in listed and (d["x"], d["y"]) in visible:
                 del self.deposits[pile_id]
         me = state["you"]["slot"]
+        fighters = [u["type"] for u in state["units"] if u["owner"] != me and u["type"] != "Worker"]
+        if fighters:
+            self.enemy_army = {t: fighters.count(t) for t in set(fighters)}
         standing = {(b["x"], b["y"]) for b in state["buildings"] if b["owner"] == me}
         for site, (_, tick) in list(self.pending.items()):
             if site in standing or state["tick"] - tick > PENDING_TICKS:
@@ -311,9 +316,27 @@ class Bot:
             return True
         return False
 
+    def train_counter(self):
+        """Trains the unit that beats the enemy fighter you've seen most (where the rules have counters)."""
+        counters = self.rules.get("counters") or []
+        if not counters:
+            return self.fail("these rules have no counters")
+        army = self.memory.enemy_army
+        if not army:
+            return self.fail("you haven't seen any enemy fighters yet")
+        order = [u["type"] for u in self.rules["units"]]
+        seen = min(army, key=lambda t: (-army[t], order.index(t)))
+        beats = [c for c in counters if c["target"] == seen]
+        if not beats:
+            return self.fail(f"nothing beats {seen}s")
+        best = min(beats, key=lambda c: (-c["bonusPercent"], order.index(c["attacker"])))
+        return self.train(best["attacker"])
+
     def build(self, building, place="TowardCenter"):
         """Builds one near your base (one of a kind at a time). place: TowardCenter, NearOre or TowardEnemy."""
-        stats = self.buildings_by_type[building]
+        stats = self.buildings_by_type.get(building)
+        if stats is None:
+            return self.fail(f"there are no {building}s in these rules")
         for need in stats["requires"]:
             if not any(b["type"] == need and b["completed"] for b in self.my_buildings):
                 return self.fail(f"a {building} needs a finished {need} first")
@@ -381,7 +404,9 @@ class Bot:
             return self.fail(f"you already learned {upgrade}")
         if any(r["upgrade"] == upgrade for r in you["researching"]):
             return self.fail(f"{upgrade} is already being learned")
-        stats = self.upgrades_by_type[upgrade]
+        stats = self.upgrades_by_type.get(upgrade)
+        if stats is None:
+            return self.fail(f"{upgrade} isn't in these rules")
         if stats.get("requires") and stats["requires"] not in you["upgrades"]:
             return self.fail(f"{upgrade} needs {stats['requires']} first")
         labs = [b for b in self.my_buildings if b["type"] == "TechLab" and b["completed"]]
@@ -529,10 +554,30 @@ class Bot:
                 self.used.add(builder["id"])
                 self.commands.append({"type": "Build", "unitIds": [builder["id"]], "buildingType": site["type"], "x": site["x"], "y": site["y"]})
 
+    def replant_farms(self):
+        """Sends a worker to replant each of your dug-out farms nobody is on the way to, while the grubs last."""
+        farm = self.rules.get("farm")
+        if not farm:
+            return
+        for f in (b for b in self.my_buildings if b["type"] == "Farm" and b["completed"] and b.get("grubs") == 0):
+            if any(w.get("targetId") == f["id"] for w in self.workers):
+                continue
+            free = [w for w in self.workers if w["id"] not in self.used and w["carrying"] == 0
+                    and w["activity"] in ("Idle", "Gathering", "Waiting")]
+            if not free or self.ore < farm["replantCost"]:
+                return
+            w = min(free, key=lambda w: (dist(w["x"], w["y"], f["x"], f["y"]), w["id"]))
+            self.commands.append({"type": "Gather", "unitIds": [w["id"]], "targetId": f["id"]})
+            self.used.add(w["id"])
+            self.ore -= farm["replantCost"]
+
     def gather_idle_workers(self):
-        """Every idle worker digs, spread over the piles nearest a finished HQ or Co-op Store."""
+        """Every idle worker digs, spread over the piles nearest a finished HQ or Co-op Store, and your farms."""
         drop_offs = [b for b in self.my_buildings if b["type"] in ("CommandCenter", "ResourceDepot") and b["completed"]]
         piles = [d for d in self.memory.deposits.values() if d["remaining"] > 0]
+        # Your farms with grubs in them are piles too, though slower to dig: they rank as if a walk further off.
+        piles += [{"id": b["id"], "x": b["x"], "y": b["y"], "remaining": b["grubs"], "farm": True}
+                  for b in self.my_buildings if b["type"] == "Farm" and b["completed"] and (b.get("grubs") or 0) > 0]
         if not drop_offs or not piles:
             return
         assigned = {}
@@ -543,7 +588,7 @@ class Bot:
         for w in self.workers:
             if w["activity"] != "Idle" or w["id"] in self.used:
                 continue
-            pile = min(piles, key=lambda d: (haul(d) + 3 * assigned.get(d["id"], 0), d["id"]))
+            pile = min(piles, key=lambda d: (haul(d) + (FARM_WALK if d.get("farm") else 0) + 3 * assigned.get(d["id"], 0), d["id"]))
             self.commands.append({"type": "Gather", "unitIds": [w["id"]], "targetId": pile["id"]})
             assigned[pile["id"]] = assigned.get(pile["id"], 0) + 1
 
@@ -633,7 +678,7 @@ def play(api, match_id):
             if e.code != "MATCH_NOT_STARTED":
                 raise
             log("Waiting for the match to start...")
-    rules = api.call("GET", "/api/v1/rules")
+    rules = api.call("GET", f"/api/v1/matches/{match_id}/rules")   # the match's rules: classic or spring-draft
     game_map = api.call("GET", f"/api/v1/matches/{match_id}/map")
     memory = Memory()
     last_notes = None
@@ -643,6 +688,7 @@ def play(api, match_id):
         if bot.hq is not None:
             my_rules(bot)
             bot.finish_abandoned_sites()
+            bot.replant_farms()
             bot.gather_idle_workers()
         if bot.commands:
             api.call("POST", f"/api/v1/matches/{match_id}/commands", {"commands": bot.commands})
