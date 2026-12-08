@@ -11,6 +11,7 @@ import { createEditor, restyle, markStyle } from './editors.js';
 import { ICON } from './icons.js';
 import { StatHistory, hudHtml, buildingCardHtml, qualityIcon, soundIcon } from './cockpit-hud.js';
 import { coachFor, mountCoach } from './coach.js';
+import { phoneTabs, tabBarHtml, nowHtml } from './cockpit-tabs.js';
 
 // Home: your base from above, a little zoomed out. The view starts there; the ⌂ button comes back.
 const HOME_VIEW = { dist: 16, pitch: 1.05 };
@@ -57,8 +58,10 @@ export function mountCockpit(main, matchId) {
           </div>
           <h1 class="bb-match-title" id="bb-title">Loading the match…</h1>
           <p class="small muted bb-running" id="bb-running"></p>
+          <button type="button" class="link-btn bb-layout" id="bb-layout"></button>
           <div class="bb-waiting" id="bb-waiting" aria-live="polite" hidden></div>
         </div>
+        <div id="bb-coach-slot"></div>
         <div class="bb-controls">
           <section class="bb-switches-row" aria-labelledby="bb-sw-h">
             <h2 id="bb-sw-h" class="bb-label">Switches · instant</h2>
@@ -80,7 +83,7 @@ export function mountCockpit(main, matchId) {
         <div class="bb-split-bar" id="bb-split-bar" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="bb-left"
           aria-label="Width of your rules" title="Drag to resize (or focus and press ← →). Double-click for the usual size."></div>
       </div>
-      <div class="bb-right">
+      <div class="bb-right" id="bb-right">
         <div class="bb-3d-wrap">
           <div class="map3d bb-3d" id="bb-3d"></div>
           <div class="map-controls float hud-dark bb-view-left" role="group" aria-label="Camera">
@@ -96,13 +99,17 @@ export function mountCockpit(main, matchId) {
           <aside class="map3d-card bb-bcard hud-dark" id="bb-bcard" aria-label="The building you clicked" aria-live="polite" hidden></aside>
           <div class="overlay-msg boxed hud-dark" id="bb-3d-msg"><p id="bb-3d-msg-text">Building the 3D valley…</p></div>
           <div class="bb-result" id="bb-result" hidden></div>
+          ${nowHtml()}
         </div>
       </div>
+      ${tabBarHtml()}
     </section>`);
   const root = main.querySelector('#bb-cockpit');
   const $ = (id) => root.querySelector(`#${id}`);
   // The first match from "Start now": the coach's steps over the match, and where to go next at the end.
   const coach = coachFor(matchId) ? mountCoach(scope, root, matchId, () => ({ editor, status, summary })) : null;
+  // On a phone: Watch and Rules tabs (or the old one long page, if the player picked it).
+  const tabs = phoneTabs(root, scope);
 
   // The cockpit fills the window under the site's top bar: the rules scroll on the left, the view stays put.
   const fitHeight = () => root.style.setProperty('--bb-top', `${Math.max(0, root.getBoundingClientRect().top + window.scrollY)}px`);
@@ -178,9 +185,10 @@ export function mountCockpit(main, matchId) {
   function renderSide() {
     if (!status) return;
     const sw = Object.entries(status.switches || {});
-    setHtml($('bb-switches'), sw.length
-      ? html`${sw.map(([name, on]) => html`<button type="button" class="bb-switch" data-switch="${name}" aria-pressed="${on}">${name}<span>${on ? 'ON' : 'off'}</span></button>`)}`
-      : html`<p class="small muted">None yet: add one from a check’s ▾, like “Attack!”.</p>`);
+    const buttons = html`${sw.map(([name, on]) => html`<button type="button" class="bb-switch" data-switch="${name}" aria-pressed="${on}">${name}<span>${on ? 'ON' : 'off'}</span></button>`)}`;
+    setHtml($('bb-switches'), sw.length ? buttons : html`<p class="small muted">None yet: add one from a check’s ▾, like “Attack!”.</p>`);
+    setHtml($('bb-now-switches'), buttons);
+    tabs.update(status, summary);
     setHtml($('bb-versions'), html`${(status.versions || []).map((v) => html`<li${v.version === status.version ? ' aria-current="true"' : ''}><b>v${v.version}</b> <span class="muted">from tick ${v.tick}</span></li>`)}`);
     history.add(status);
     renderHud();
@@ -215,6 +223,7 @@ export function mountCockpit(main, matchId) {
       coach?.ended(result);
     }
     renderWaiting();
+    tabs.update(status, summary);
     if (summary.status === 'Waiting') {
       setMsg(`Waiting for players: ${summary.players.length} of ${summary.maxPlayers} seats taken.`);
       waitingMsg = true;
