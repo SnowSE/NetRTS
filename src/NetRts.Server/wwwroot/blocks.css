@@ -1,7 +1,9 @@
-/* Block Bot (#/blocks): the locker, the rule-card editor and the cockpit. Built on styles.css's tokens.
-   Every rule here is scoped to a .bb- class: the sheet loads on every page. */
+/* Block Bot (#/blocks): the locker, the rule-card editor and the cockpit (and a phone's rule sheet, which
+   sits outside it in the page's body). Built on styles.css's tokens.
+   Every rule here is scoped to a .bb- class: the sheet loads on every page. The cockpit on a phone is in
+   blocks/phone.css, loaded just after this one. */
 
-.bb-page, .bb-cockpit {
+.bb-page, .bb-cockpit, .bb-rs-wrap {
   --bb-cond: #0b6fa4;
   --bb-cond-bg: #e1eef6;
   --bb-act: #9a4a08;
@@ -13,7 +15,7 @@
   --bb-code-ink: #e2e9e8;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) :is(.bb-page, .bb-cockpit) {
+  :root:not([data-theme="light"]) :is(.bb-page, .bb-cockpit, .bb-rs-wrap) {
     --bb-cond: #7cc7f0;
     --bb-cond-bg: #15303f;
     --bb-act: #f3a865;
@@ -23,7 +25,7 @@
     --bb-code-bg: #0c1114;
   }
 }
-:root[data-theme="dark"] :is(.bb-page, .bb-cockpit) {
+:root[data-theme="dark"] :is(.bb-page, .bb-cockpit, .bb-rs-wrap) {
   --bb-cond: #7cc7f0;
   --bb-cond-bg: #15303f;
   --bb-act: #f3a865;
@@ -399,6 +401,11 @@ main.bb-full { padding: 8px clamp(8px, 1.5vw, 16px); }
 .bb-view-right { right: 10px; }
 /* The sound button says on or muted with its icon, not with the toolbar's pressed color. */
 .bb-view-right button[aria-pressed="true"] { background: var(--panel-2); border-color: var(--line); color: var(--ink); font-weight: 700; }
+.map-controls.float button.bb-dim { width: auto; padding: 0 9px; font-size: 14px; }
+.bb-2d-box { position: absolute; inset: 0; overflow: hidden; background: var(--panel); touch-action: none; }
+.bb-2d-box[hidden] { display: none; }
+.bb-2d { display: block; }
+.bb-3d[hidden] { display: none; }
 
 /* The stats rail down the left of the view: the clock, a trend line per stat, then the scoreboard. */
 .bb-hud { position: absolute; top: 54px; left: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; pointer-events: none; }
@@ -461,70 +468,6 @@ main.bb-full { padding: 8px clamp(8px, 1.5vw, 16px); }
   .bb-left, .bb-cockpit.folded .bb-left { overflow: visible; display: flex; }
   .bb-left, .bb-right { grid-column: auto; }
   .bb-split { display: none; }   /* one column: nothing to resize or fold */
-}
-
-/* ---------- cockpit on a phone, Watch and Rules tabs (cockpit-tabs.js) ----------
-   Off on wider screens and in the old layout: no tab bar, no "right now" box, no corner window. */
-.bb-tabbar, .bb-now, .bb-pip, .bb-layout { display: none; }
-#bb-coach-slot:empty { display: none; }
-@media (max-width: 900px) {
-  .bb-layout { display: inline-block; justify-self: start; padding-left: 0; }
-  .bb-cockpit.tabs, .bb-cockpit.tabs.folded {
-    grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 0;
-    height: calc(100dvh - var(--bb-top) - 8px); min-height: 420px;
-  }
-  .bb-cockpit.tabs .bb-left, .bb-cockpit.tabs .bb-right { grid-row: 1; grid-column: 1; order: 0; height: auto; min-height: 0; }
-  .bb-tabbar { grid-row: 2; }
-
-  /* The tab bar: Watch, and Rules with how many are firing. */
-  .bb-cockpit.tabs .bb-tabbar { display: flex; height: 58px; margin-top: 6px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); overflow: hidden; }
-  .bb-tabbar button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-top: 3px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 1.05rem; font-weight: 700; cursor: pointer; }
-  .bb-tabbar button[aria-selected="true"] { color: var(--ink); border-top-color: var(--signal-bg); background: var(--bg); }
-  .bb-tabbar button:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
-  .bb-tab-badge { background: var(--ok); color: #fff; border-radius: 999px; padding: 0 8px; font-size: 0.8rem; }
-  .bb-tab-badge[hidden] { display: none; }
-
-  /* Watch: the match fills the screen; the stats fold into a row of small tiles across the top. */
-  .bb-cockpit.tabs[data-tab="watch"] .bb-left { display: none; }
-  .bb-cockpit.tabs[data-tab="watch"] .bb-3d-wrap { border-radius: var(--radius-m); overflow: hidden; }
-  .bb-cockpit.tabs .bb-hud { transform: none; top: 54px; left: 8px; right: 8px; flex-direction: row; flex-wrap: wrap; gap: 4px; }
-  .bb-cockpit.tabs .bb-tile { width: auto; padding: 3px 7px; }
-  .bb-cockpit.tabs .bb-tile svg, .bb-cockpit.tabs .bb-tile-rate { display: none; }
-  .bb-cockpit.tabs .bb-tile-value { font-size: 1.05rem; }
-  .bb-cockpit.tabs .bb-board { min-width: 0; }
-  .bb-cockpit.tabs .bb-board li:not(.me), .bb-cockpit.tabs .bb-board-count { display: none; }
-
-  /* What your rules are doing this tick, and your switches, along the bottom of the match. */
-  .bb-cockpit.tabs[data-tab="watch"] .bb-now { display: flex; }
-  .bb-cockpit.tabs.over .bb-now { display: none; }
-  .bb-now { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; flex-direction: column; gap: 8px; pointer-events: none; }
-  .bb-now > * { pointer-events: auto; }
-  .bb-now-box { padding: 8px 10px; border-radius: var(--radius-m); background: var(--hud-bg-strong); border: 1px solid var(--hud-edge); color: var(--hud-ink); }
-  .bb-now-box h2 { margin: 0 0 4px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hud-accent); }
-  .bb-now-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 0.9rem; }
-  .bb-now-rules li { display: flex; align-items: baseline; gap: 8px; }
-  .bb-now-rules b { flex: none; min-width: 20px; height: 20px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; background: var(--hud-track); }
-  .bb-now-rules li[data-state="firing"] b { background: var(--hud-good); color: #0c1114; }
-  .bb-now-rules li[data-state="waiting"] { color: var(--hud-soft); }
-  .bb-now-rules li[data-state="waiting"] b { background: var(--hud-accent); color: #0c1114; }
-  .bb-now-more { color: var(--hud-muted); font-size: 0.82rem; }
-  .bb-now .bb-switches:empty { display: none; }
-  .bb-now .bb-switch { min-height: 48px; border-radius: 999px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
-
-  /* Rules: the editor gets the screen; the match keeps playing in a small window in the corner. */
-  .bb-cockpit.tabs[data-tab="rules"] .bb-left { display: flex; overflow-y: auto; padding: 0 0 132px; }
-  .bb-cockpit.tabs[data-tab="rules"] .bb-right {
-    position: fixed; z-index: 6; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-    width: 150px; height: 108px; border: 3px solid var(--ink); border-radius: 10px; overflow: hidden;
-    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
-  }
-  .bb-cockpit.tabs[data-tab="rules"] .bb-3d-wrap > :not(.bb-3d, .bb-pip) { display: none; }
-  .bb-cockpit.tabs[data-tab="rules"] .bb-pip { display: block; position: absolute; inset: 0; z-index: 3; padding: 0; border: 0; background: transparent; cursor: pointer; }
-  .bb-pip span { position: absolute; left: 6px; top: 6px; background: var(--signal-bg); color: var(--on-signal); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; border-radius: 3px; padding: 1px 5px; }
-  .bb-pip:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
-
-  /* The first-match coach, at the top of the rules while they're on screen. */
-  #bb-coach-slot .bb-coach { position: static; width: auto; max-height: none; box-shadow: none; padding: 14px 16px; }
 }
 
 @media (max-width: 640px) {

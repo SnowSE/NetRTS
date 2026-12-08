@@ -2,7 +2,8 @@
 // plays. 1: these rules are your bot, and what their colors mean. 2: add a defend rule at the top, ticked
 // off as the blocks go in, and done once the match is playing it (or "Do it for me"). 3: it's live, and two
 // ideas to try next. The step is kept (store.js coaching), so a reload picks up where it was; Skip, the last
-// step's button or the end of the match finishes it.
+// step's button or the end of the match finishes it. On a phone the card is a band at the top of the
+// Rules tab, and step 2 follows the new-rule sheet (phone-sheet.js): New, the check, the action, At the top.
 import { html, setHtml } from '../util.js';
 import { nickname, upgradeName } from '../lore.js';
 import { coaching, setCoaching, setPref, nav } from './store.js';
@@ -14,6 +15,7 @@ const hasKind = (c, kinds) => !!c && (kinds.includes(c.kind) || hasKind(c.a, kin
 const NEAR = ['enemyNearBase', 'underAttack'];
 /** A rule that sends fighters home when an enemy turns up. */
 const defends = (r) => r && r.enabled !== false && hasKind(r.when, NEAR) && (r.do || []).some((a) => a.kind === 'defend');
+const onPhone = () => document.documentElement.classList.contains('bb-phone-tabs');
 
 /** The coach for this match, or null when it isn't the coached one. */
 export function coachFor(matchId) {
@@ -29,7 +31,16 @@ export function mountCoach(scope, root, matchId, live) {
   card.className = 'bb-coach';
   card.setAttribute('aria-labelledby', 'bb-coach-h');
   card.setAttribute('aria-live', 'polite');
-  root.querySelector('.bb-3d-wrap')?.append(card);
+  /** Over the match, or on a phone at the top of the rules. */
+  const watching = () => onPhone() && root.dataset.tab === 'watch';
+  /** Over the match, or on a phone at the top of the rules (and one line over the match on Watch). */
+  const place = () => {
+    const home = onPhone() && !watching() ? root.querySelector('#bb-coach-slot') : root.querySelector('.bb-3d-wrap');
+    if (home && card.parentElement !== home) home.append(card);
+    card.classList.toggle('band', onPhone() && !watching());
+    card.classList.toggle('line', watching());
+  };
+  place();
   scope.cleanup(() => { card.remove(); spot([]); });
 
   let step = coaching()?.step ?? 1;
@@ -43,8 +54,9 @@ export function mountCoach(scope, root, matchId, live) {
 
   /** Rings the elements the step is about (re-applied each update: the editor redraws its own). */
   function spot(selectors) {
-    root.querySelectorAll('.bb-coach-spot').forEach((el) => el.classList.remove('bb-coach-spot'));
-    for (const sel of selectors) root.querySelector(sel)?.classList.add('bb-coach-spot');
+    // The phone's rule sheet is outside the cockpit, so the whole page is searched.
+    document.querySelectorAll('.bb-coach-spot').forEach((el) => el.classList.remove('bb-coach-spot'));
+    for (const sel of selectors) document.querySelector(sel)?.classList.add('bb-coach-spot');
   }
 
   /** Step 2's checklist from the rules being edited and the ones playing. */
@@ -53,32 +65,67 @@ export function mountCoach(scope, root, matchId, live) {
     const editing = editor?.program?.rules ?? [];
     const playing = status?.program?.rules ?? [];
     const saved = playing.some(defends);
-    const check = saved || editing.some((r) => hasKind(r.when, NEAR));
+    const draft = editor?.draft;
+    const check = saved || editing.some((r) => hasKind(r.when, NEAR)) || hasKind(draft?.when, NEAR);
     const action = saved || editing.some(defends);
-    const added = check || action || !!editor?.session?.inserted || editing.length > playing.length;
-    return { added, check, action, saved };
+    const added = check || action || !!draft || !!editor?.session?.inserted || editing.length > playing.length;
+    const top = saved || (!!editor?.session?.inserted && editor.session.index === 0);
+    return { added, check, action, top, saved };
   }
 
   function doItForMe() {
     const { editor } = live();
     if (!editor || editor.saving) return;
+    editor.closeSheet?.();
     if (editor.session) editor.cancel();
     editor.structural((p) => { p.rules.unshift(R(C.enemyNearBase(), A.defend())); });
   }
 
+  /** Inside the new-rule sheet: the one thing to tap next. */
+  function sheetLine() {
+    if (step !== 2) return '';
+    const p = progress();
+    return !p.check ? html`Tap <b>Enemy</b>, then <b>an enemy is near my base</b>`
+      : !p.action ? html`Tap <b>Army</b>, then <b>defend with all fighters</b>`
+        : !p.top ? html`Tap <b>At the top</b>` : html`Tap <b>Add rule</b>`;
+  }
+
+  /** A phone on Watch: one line that goes to the rules, where the coach is. */
+  function lineHtml() {
+    const title = ['These rules are your bot', 'Protect your base', 'Your change is playing'][step - 1];
+    return html`<button type="button" class="bb-coach-line" data-tab-to="rules"><span class="bb-coach-kicker">Step ${step} of 3</span><b id="bb-coach-h">${title}</b><span aria-hidden="true">›</span></button>`;
+  }
+
+  /** Step 2 on a phone: a sentence and the four steps as chips. */
+  function phoneStep2(skip) {
+    const p = progress();
+    const steps = [[p.added, 'New rule'], [p.check, 'enemy near my base'], [p.action, 'defend'], [p.saved, 'At the top']];
+    const now = steps.findIndex(([done]) => !done);
+    return html`
+      <div class="bb-coach-top"><p class="bb-coach-kicker">Step 2 of 3 · Your turn</p>${skip}</div>
+      <h2 id="bb-coach-h">Protect your base</h2>
+      <p>${nickname(FIRST_OPPONENT) ?? 'Your opponent'} sends soldiers over. Add a rule at the top that sends yours home when an enemy gets close.</p>
+      <div class="bb-coach-row">
+        <ol class="bb-coach-chips">${steps.map(([done, label], i) => html`<li class="${done ? 'done' : i === now ? 'now' : ''}">${done ? html`<span aria-hidden="true">✓ </span>` : ''}${label}${done ? html`<span class="visually-hidden"> (done)</span>` : ''}</li>`)}</ol>
+        <button type="button" class="btn ghost small-btn" data-coach-auto>Do it for me</button>
+      </div>`;
+  }
+
   function cardHtml() {
-    const skip = html`<button type="button" class="btn ghost small-btn" data-coach-skip>Skip the tour</button>`;
+    if (watching()) return lineHtml();
+    const skip = html`<button type="button" class="btn ghost small-btn" data-coach-skip>${onPhone() ? 'Skip' : 'Skip the tour'}</button>`;
+    if (step === 2 && onPhone()) return phoneStep2(skip);
     if (step === 1) {
       return html`
         <p class="bb-coach-kicker">1 of 3 · Your bot is playing</p>
         <h2 id="bb-coach-h">These rules are your bot</h2>
-        <p>On the left, every second, it reads them from the top. Under each rule it says what it’s doing:</p>
+        <p>Every second, it reads your rules from the top. Under each rule it says what it’s doing:</p>
         <ul class="bb-coach-keys">
           <li><span class="bb-coach-dot firing"></span><span><b>Green</b> is doing it right now.</span></li>
           <li><span class="bb-coach-dot waiting"></span><span><b>Yellow</b> wants to, and says what it’s waiting for.</span></li>
           <li><span class="bb-coach-dot"></span><span><b>Gray</b> is waiting for its “when” to come true.</span></li>
         </ul>
-        <p class="small muted">Point at a rule to see which ${unitWord('Worker', true)} and ${unitWord('Soldier', true)} it’s moving.</p>
+        <p class="small muted">${onPhone() ? 'Tap a rule to see it big and change it.' : `Point at a rule to see which ${unitWord('Worker', true)} and ${unitWord('Soldier', true)} it’s moving.`}</p>
         <div class="bb-coach-row">${skip}<button type="button" class="btn start small-btn" data-coach-next>Next</button></div>`;
     }
     if (step === 2) {
@@ -120,6 +167,7 @@ export function mountCoach(scope, root, matchId, live) {
     if (step > 3 || summary?.status === 'Completed') {
       card.hidden = true;
       spot([]);
+      if (live().editor?.coachLine) live().editor.coachLine = null;
       return;
     }
     if (step === 2 && progress().saved) { go(3); return; }
@@ -129,14 +177,23 @@ export function mountCoach(scope, root, matchId, live) {
       setHtml(card, next);
     }
     card.hidden = !status;
+    place();
+    const { editor } = live();
+    if (editor && 'coachLine' in editor) editor.coachLine = sheetLine;
     if (step === 1) spot(['#bb-editor']);
-    else if (step === 2) {
+    else if (step === 2 && onPhone()) {
+      const p = progress();
+      spot(!p.added ? ['.bb-lh-new', '.bb-add-rule']
+        : !p.check ? ['.bb-ptab[data-tab="enemy"]:not(.on)', '.bb-cd[data-pick="enemyNearBase"]']
+          : !p.action ? ['.bb-ptab[data-tab="army"]:not(.on)', '.bb-cd[data-pick="defend"]']
+            : !p.top ? ['[data-place="top"]'] : ['[data-rs="add"]']);
+    } else if (step === 2) {
       const p = progress();
       spot(!p.added ? ['.bb-insert[data-i="0"]', '.bb-add-rule']
         : !p.check ? ['.bb-pal-tab[data-tab="cond"][aria-selected="false"]', '.bb-palette [data-ptype="cond"][data-kind="enemyNearBase"]']
           : !p.action ? ['.bb-pal-tab[data-tab="Army"][aria-selected="false"]', '.bb-palette [data-ptype="action"][data-kind="defend"]']
             : ['[data-act="save-rule"]']);
-    } else spot(['#bb-versions li[aria-current]']);
+    } else spot([onPhone() ? '#bb-mb-sub' : '#bb-versions li[aria-current]']);
   }
 
   /** The match is over: the result box gets where to go next. */
@@ -150,8 +207,8 @@ export function mountCoach(scope, root, matchId, live) {
     setHtml(next, html`
       <p class="bb-coach-kicker">Where next</p>
       <div class="bb-row-btns">
-        <a class="btn" href="#/blocks" data-coach-play="rusher">Play the ${nickname('rusher') ?? 'rusher'}: it rushes you</a>
-        <a class="btn ghost" href="#/blocks" data-coach-play="Real">Join a match against classmates</a>
+        <a class="btn" href="#/blocks" data-coach-play="rusher">${onPhone() ? `Play the ${nickname('rusher') ?? 'rusher'}` : `Play the ${nickname('rusher') ?? 'rusher'}: it rushes you`}</a>
+        <a class="btn ghost" href="#/blocks" data-coach-play="Real">${onPhone() ? 'Join a match' : 'Join a match against classmates'}</a>
       </div>`);
     resultBox.append(next);
   }

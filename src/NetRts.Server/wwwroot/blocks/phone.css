@@ -1,0 +1,375 @@
+/* ---------- the cockpit on a phone (cockpit-tabs.js, phone-editor.js, phone-sheet.js) ----------
+   Loaded on every page just after blocks.css, whose tokens and block colors it uses.
+   html.bb-phone-tabs: a screen 900px wide or less, in the tabs layout. The site's bar and footer go; the
+   cockpit is the whole screen: the match bar, Watch or Rules, the switch dock, the tab bar. */
+:root { --cta: #b5520f; --firing-ink: #fff; --idle: #c9d3d6; --row-hl: #fff8e1; --snow: #00447c; --snow-tab: #e1e9f1; --snow-tab-ink: #00447c; --snow-on: #00447c; }
+:root[data-theme="dark"] { --firing-ink: #0c1114; --idle: #3d4d55; --row-hl: #2b2a1c; --snow-tab: #1f3346; --snow-tab-ink: #9cc6f0; --snow-on: #2b6cb0; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --firing-ink: #0c1114; --idle: #3d4d55; --row-hl: #2b2a1c; --snow-tab: #1f3346; --snow-tab-ink: #9cc6f0; --snow-on: #2b6cb0; }
+}
+.bb-mbar, .bb-sl, .bb-rl, .bb-dock, .bb-tabbar, .bb-rail-only, .bb-dimseg, .bb-res-hero small, .bb-res-board { display: none; }
+.bb-layout[hidden] { display: none; }
+
+html.bb-phone-tabs, html.bb-phone-tabs body { height: 100%; overflow: hidden; }
+html.bb-phone-tabs .topbar, html.bb-phone-tabs .foot, html.bb-phone-tabs .skip { display: none; }
+html.bb-phone-tabs .bb-cockpit.bb-tabbed {
+  position: fixed; inset: 0; z-index: 5; height: auto; min-height: 0; gap: 0; background: var(--bg);
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+html.bb-phone-tabs .bb-cockpit.bb-tabbed .bb-left, html.bb-phone-tabs .bb-cockpit.bb-tabbed .bb-right { grid-row: 2; grid-column: 1; order: 0; height: auto; min-height: 0; padding: 0; }
+html.bb-phone-tabs .bb-split { display: none; }
+html.bb-phone-tabs .bb-cockpit[data-tab="watch"] .bb-left, html.bb-phone-tabs .bb-cockpit[data-tab="rules"] .bb-right { display: none; }
+
+/* The match bar: Snow blue, an orange rule under it, and how far through the match it is in yellow. */
+html.bb-phone-tabs .bb-mbar { grid-row: 1; position: relative; z-index: 3; display: flex; align-items: center; gap: 4px; height: calc(48px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) max(4px, env(safe-area-inset-right, 0px)) 0 max(2px, env(safe-area-inset-left, 0px)); background: var(--snow); color: #fff; border-bottom: 3px solid #d4661b; }
+.bb-mb-ib { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: #fff; cursor: pointer; }
+.bb-mb-ib:focus-visible { outline: 2px solid #f2c14e; }
+.bb-mb-who { flex: 1; min-width: 0; line-height: 1.2; }
+.bb-mb-who b { display: block; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-mb-who small, .bb-mb-clock small { display: block; font-size: 12px; color: #c9d8ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-mb-clock { display: grid; justify-items: end; line-height: 1; padding-right: 2px; }
+.bb-mb-clock b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.bb-mb-clock small { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-top: 3px; }
+.bb-clock-note[data-state="Active"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: #5fd3a8; vertical-align: 1px; }
+.bb-mb-prog { position: absolute; left: 0; bottom: -3px; height: 3px; background: #f2c14e; }
+
+/* Watch: the match fills the space. One stat line over its top, one rule line over its bottom. */
+html.bb-phone-tabs .bb-3d-wrap { border-radius: 0; overflow: hidden; }
+/* The 3D view's labels stack inside it, under the lines, sheets and result drawn over the match. */
+.bb-cockpit .bb-3d { isolation: isolate; }
+.bb-cockpit.over .map3d-labels { display: none; }
+html.bb-phone-tabs .bb-hud, html.bb-phone-tabs .bb-view-left [data-zoom], html.bb-phone-tabs #bb-sound, html.bb-phone-tabs #bb-quality, html.bb-phone-tabs #bb-dim { display: none; }
+html.bb-phone-tabs .bb-sl { position: absolute; z-index: 3; left: 8px; right: 8px; top: 8px; height: 36px; display: flex; align-items: center; gap: 12px; padding: 0 10px;
+  border-radius: 10px; border: 1px solid var(--hud-edge); background: var(--hud-bg-strong); color: var(--hud-ink); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.bb-sl-stats, .bb-lh-stats { display: inline-flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }
+.bb-st { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.bb-sl .grubs { color: var(--hud-accent); } .bb-sl .workers { color: var(--hud-workers); } .bb-sl .fighters { color: var(--hud-fighters); } .bb-sl .buildings { color: var(--hud-buildings); }
+.bb-sl-rank { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: #fff; }
+.bb-sl-clock { display: none; }
+html.bb-phone-tabs .bb-view-right { top: 52px; right: 8px; flex-direction: column; align-items: flex-end; gap: 8px; }
+html.bb-phone-tabs .bb-view-left { top: 106px; left: auto; right: 8px; }
+html.bb-phone-tabs .bb-view-left button, html.bb-phone-tabs .bb-view-right button { min-width: 48px; min-height: 44px; }
+html.bb-phone-tabs .bb-dimseg { display: inline-flex; border-radius: 12px; overflow: hidden; border: 1px solid var(--hud-line); background: var(--hud-bg-strong); }
+html.bb-phone-tabs .bb-dimseg button { width: 48px; height: 44px; border: 0 !important; border-radius: 0 !important; background: none; color: var(--hud-soft); font-weight: 700; font-size: 15px; }
+html.bb-phone-tabs .bb-dimseg button[aria-pressed="true"] { background: #f2c14e; color: #15222a; }
+html.bb-phone-tabs .bb-rl { position: absolute; z-index: 3; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; min-height: 56px; padding: 0 6px 0 8px;
+  border-radius: 12px; border: 1px solid var(--hud-edge); background: var(--hud-bg-strong); color: var(--hud-ink); }
+html.bb-phone-tabs .bb-rl[hidden] { display: none; }
+.bb-rl-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bb-rl-t { flex: 1; min-width: 0; line-height: 1.15; }
+.bb-rl-t b, .bb-rl-t small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-rl-t b { font-size: 15px; color: #fff; }
+.bb-rl-t small { font-size: 12px; color: var(--hud-muted); margin-top: 2px; }
+.bb-rl-more { flex: none; height: 44px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; border-radius: 10px; border: 1px solid var(--hud-line); background: none; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.bb-rl-more i { width: 8px; height: 8px; border-radius: 50%; margin-left: 2px; }
+.bb-rl-more i.firing { background: var(--hud-good); } .bb-rl-more i.waiting { background: var(--hud-accent); }
+html.bb-phone-tabs .bb-cockpit.over .bb-sl, html.bb-phone-tabs .bb-cockpit.over .bb-view-left, html.bb-phone-tabs .bb-cockpit.over .bb-view-right { display: none; }
+
+/* A rule's number, colored by what it's doing (rows, the rule line, the result). */
+.bb-nb { flex: none; width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums;
+  background: var(--panel-2); color: var(--muted); border: 2px solid transparent; }
+.bb-nb[data-state="firing"], .bb-rr[data-state="firing"] .bb-nb { background: var(--ok); color: var(--firing-ink); }
+.bb-nb[data-state="waiting"], .bb-rr[data-state="waiting"] .bb-nb { background: var(--signal-bg); color: var(--on-signal); }
+.bb-rr[data-state="off"] .bb-nb { background: transparent; border: 2px dashed var(--line); }
+.hud-dark .bb-nb { background: var(--hud-track); color: var(--hud-soft); }
+.hud-dark .bb-nb[data-state="firing"] { background: var(--hud-good); color: #0c1114; }
+.hud-dark .bb-nb[data-state="waiting"] { background: var(--hud-accent); color: #0c1114; }
+
+/* The switch dock, on both tabs, just above them. */
+html.bb-phone-tabs .bb-dock { grid-row: 3; display: flex; gap: 8px; padding: 6px max(8px, env(safe-area-inset-right, 0px)) 6px max(8px, env(safe-area-inset-left, 0px)); background: var(--panel-2); border-top: 1px solid var(--line);
+  overflow-x: auto; scroll-snap-type: x mandatory; }
+html.bb-phone-tabs .bb-dock[hidden] { display: none; }
+.bb-sw { flex: 1 0 120px; scroll-snap-align: start; height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; border-radius: 999px; border: 2px solid var(--line);
+  background: var(--panel); color: var(--ink); font: inherit; font-weight: 800; font-size: 16px; white-space: nowrap; cursor: pointer; }
+.bb-sw .k { width: 34px; height: 20px; border-radius: 999px; background: var(--idle); position: relative; flex: none; }
+.bb-sw .k::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: left .15s; }
+.bb-sw.on { background: var(--signal-bg); border-color: var(--signal-bg); color: var(--on-signal); }
+.bb-sw.on .k { background: #15222a; }
+.bb-sw.on .k::after { left: 16px; background: #f2c14e; }
+.bb-sw:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .bb-sw .k::after { transition: none; } }
+
+/* The tab bar: Watch (live, waiting or final) and Rules (a dot per rule). */
+html.bb-phone-tabs .bb-tabbar { grid-row: 4; display: flex; height: calc(58px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--panel); border-top: 1px solid var(--line); }
+.bb-tabbar [role="tab"] { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; border: 0; border-top: 3px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.bb-tabbar [role="tab"] .l { display: inline-flex; align-items: center; gap: 7px; }
+.bb-tabbar [role="tab"][aria-selected="true"] { color: var(--ink); border-top-color: var(--signal-bg); background: var(--bg); }
+.bb-tabbar [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+.bb-tabbar small, .bb-dots { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .04em; min-height: 8px; }
+.bb-dots { display: inline-flex; align-items: center; gap: 3px; }
+.bb-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
+.bb-dots i.firing { background: var(--ok); } .bb-dots i.waiting { background: var(--signal-bg); } .bb-dots i.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--idle); }
+
+/* Rules: one header line (your numbers, undo and redo, + New), then the rules, which alone scroll. */
+html.bb-phone-tabs .bb-cockpit[data-tab="rules"] .bb-left { display: flex; flex-direction: column; gap: 0; overflow: hidden; background: var(--panel); }
+html.bb-phone-tabs .bb-left-head > :not(#bb-waiting), html.bb-phone-tabs .bb-switches-row, html.bb-phone-tabs .bb-edit-bar, html.bb-phone-tabs .bb-ver { display: none; }
+html.bb-phone-tabs .bb-left-head:has(#bb-waiting[hidden]) { display: none; }
+html.bb-phone-tabs #bb-waiting { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--signal-bg) 18%, var(--panel)); }
+html.bb-phone-tabs .bb-controls { padding: 0; border: 0; position: static; }
+html.bb-phone-tabs .bb-controls:has(.bb-apply:empty) { display: none; }
+html.bb-phone-tabs #bb-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bb-phone { flex: 1; min-height: 0; display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
+.bb-lh { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 6px 0 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.bb-lh-stats { flex: 1; min-width: 0; gap: 12px; font-size: 15px; overflow: hidden; }
+.bb-lh .grubs { color: var(--signal); } .bb-lh .workers { color: var(--focus); } .bb-lh .fighters { color: var(--danger); } .bb-lh .buildings { color: var(--bb-build); }
+.bb-lh .bb-pill { border: 0; background: none; }
+.bb-lh .bb-pill-opt { width: 40px; height: 40px; }
+.bb-lh-new { flex: none; white-space: nowrap; height: 36px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px 0 8px; border: 0; border-radius: 999px; background: var(--ink); color: var(--panel); font: inherit; font-weight: 800; font-size: 14px; cursor: pointer; }
+.bb-lh-new:disabled { opacity: .4; cursor: default; }
+a.bb-lh-new { text-decoration: none; padding: 0 14px; }
+.bb-phone.over .bb-rr-grip { visibility: hidden; }
+.bb-phone.over .bb-rr-main { cursor: default; }
+@media (max-width: 379px) { .bb-lh-stats { gap: 8px; font-size: 14px; } .bb-lh-stats .bb-st svg { width: 14px; height: 14px; } }
+.bb-plist { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 12px;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+.bb-phone .bb-rules { list-style: none; margin: 0; padding: 0; display: block; }
+.bb-phone .bb-rr { position: relative; display: flex; flex-wrap: nowrap; gap: 0; align-items: stretch; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--panel); }
+.bb-rr::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+.bb-rr[data-state="firing"]::before { background: var(--ok); } .bb-rr[data-state="waiting"]::before { background: var(--signal-bg); }
+.bb-rr.hl, .bb-rr.editing-rule { background: var(--row-hl); }
+.bb-rr-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 0 5px 10px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.bb-rr-main:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.bb-rr-ic { flex: none; width: 36px; height: 36px; display: grid; place-items: center; color: var(--bb-act); }
+.bb-rr-ic img { width: 34px; height: 34px; object-fit: contain; }
+.bb-rr-tx { flex: 1; min-width: 0; line-height: 1.2; }
+.bb-rr-tx > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-rr-tx b { font-size: 15.5px; }
+.bb-rr-tx .w { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+.bb-rr-tx .w em { font-style: normal; color: var(--bb-cond); font-weight: 600; }
+.bb-rr-tx .y { font-size: 13px; color: var(--signal); font-weight: 700; margin-top: 3px; }
+/* What it's waiting for gets two lines: the useful words are often at the end. */
+.bb-rr-tx > .y { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.bb-rr-tx .w .how { color: var(--muted); font-weight: 600; }
+.bb-rr-tx .y[hidden] { display: none; }
+.bb-rr-pill:empty { display: none; }
+.bb-rr-pill { flex: none; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 3px 7px; border-radius: 999px; border: 1.5px solid var(--line); color: var(--muted); }
+.bb-rr[data-state="firing"] .bb-rr-pill { background: var(--ok); border-color: var(--ok); color: var(--firing-ink); }
+.bb-rr.off .bb-rr-ic, .bb-rr.off .bb-rr-tx { opacity: .55; }
+.bb-rr-grip { flex: none; width: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.bb-rr-grip:disabled { opacity: .3; cursor: default; }
+.bb-rr-grip svg { width: 10px; height: 18px; }
+.bb-phone .bb-row.drop-above { box-shadow: 0 -5px 0 var(--signal-bg); }
+.bb-phone .bb-add-rule { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 20px); min-height: 52px; margin: 10px; border: 2px dashed var(--line); border-radius: 12px; background: none; color: var(--ink); font: inherit; font-weight: 800; font-size: 16px; }
+.bb-phone .bb-empty { margin: 16px 12px 0; }
+.bb-phone .bb-error { margin: 8px 12px; }
+
+/* The coach as a band at the top of the rules. */
+.bb-coach.band { position: static; width: auto; max-height: none; overflow: visible; box-shadow: none; border: 0; border-bottom: 3px solid #d4661b; border-radius: 0; background: var(--snow); color: #fff; padding: 10px 12px 12px; gap: 8px; }
+.bb-coach.band h2 { font-size: 19px; }
+.bb-coach.band p, .bb-coach.band li { font-size: 14px; color: #dbe6f2; }
+.bb-coach.band .bb-coach-kicker { color: #ffb27a; font-size: 11px; }
+.bb-coach.band .muted { color: #c9d8ea; }
+.bb-coach.band b { color: #fff; }
+.bb-coach.band .bb-coach-steps li.done > span:last-child { color: #9fb6cf; }
+.bb-coach.band .btn { min-height: 40px; }
+.bb-coach.band .btn.ghost { color: #fff; border-color: rgba(255, 255, 255, .7); background: none; }
+.bb-coach.band .bb-coach-ideas > div { background: rgba(255, 255, 255, .1); }
+.bb-coach.band .bb-coach-ideas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 399px) { .bb-coach.band .bb-coach-ideas { grid-template-columns: minmax(0, 1fr); } }
+.bb-coach-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bb-coach.band .bb-coach-top .btn { min-height: 44px; padding: 0 6px; border: 0; text-decoration: underline; }
+.bb-coach-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.bb-coach-chips li { padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff; background: rgba(255, 255, 255, .1); }
+.bb-coach-chips li.done { background: none; color: #5fd3a8; opacity: .7; padding-left: 2px; }
+.bb-coach-chips li.now { background: #f2c14e; color: #15222a; }
+.bb-coach.band .bb-coach-row { align-items: flex-end; }
+/* On Watch the coach is one line under the stat line; it goes to the rules. */
+.bb-coach.line { position: absolute; top: 52px; bottom: auto; left: 8px; right: 64px; width: auto; max-height: none; padding: 0; gap: 0; border: 0; border-bottom: 3px solid #d4661b; border-radius: 10px; background: var(--snow); box-shadow: 0 4px 14px rgba(0, 0, 0, .3); overflow: hidden; }
+.bb-coach-line { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; color: #fff; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.bb-coach-line b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-coach-line .bb-coach-kicker { color: #ffb27a; font-size: 11px; white-space: nowrap; }
+.bb-coach-line > span[aria-hidden] { font-size: 20px; }
+/* In the new-rule sheet: what the coach says to tap next. */
+.bb-rs-coach { display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0 0 6px; padding: 6px 12px; border-radius: 10px; background: var(--snow); color: #dbe6f2; font-size: 14px; }
+.bb-rs-coach > b { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #ffb27a; }
+.bb-rs-coach span b { color: #fff; }
+
+/* Match over: the result fills the Watch tab under a strip of the final map. */
+html.bb-phone-tabs .bb-result { inset: 0; padding: 0; gap: 0; border: 0; border-radius: 0; background: none; display: flex; flex-direction: column; z-index: 4; }
+html.bb-phone-tabs .bb-result[hidden] { display: none; }
+html.bb-phone-tabs .bb-res-hero { flex: none; height: clamp(120px, 22vh, 210px); display: flex; flex-direction: column; justify-content: flex-end; padding: 0 16px 12px; color: #fff;
+  background: linear-gradient(180deg, rgba(0, 30, 58, 0) 35%, rgba(0, 30, 58, .92) 100%); }
+html.bb-phone-tabs .bb-res-hero small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: #ffb27a; }
+html.bb-phone-tabs .bb-res-hero h2 { font-size: 36px; line-height: 1; margin: 2px 0; }
+html.bb-phone-tabs .bb-res-hero p { font-size: 14px; color: #dbe6f2; }
+html.bb-phone-tabs .bb-res-body { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 12px; padding: 12px 14px; background: var(--panel); }
+html.bb-phone-tabs .bb-res-board { display: block; padding: 6px 10px; border-radius: 12px; background: var(--hud-bg-strong); }
+html.bb-phone-tabs .bb-res-board .bb-board { width: auto; max-width: none; }
+.bb-res-most h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.bb-res-most ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bb-res-most li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 14px; }
+.bb-res-most .t b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-res-most .bar { display: block; height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin-top: 3px; }
+.bb-res-most .bar span { display: block; height: 100%; background: var(--ok); }
+.bb-res-most em { font-style: normal; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+html.bb-phone-tabs .bb-res-btns { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 14px 12px; background: var(--panel); border-top: 1px solid var(--line); }
+html.bb-phone-tabs .bb-res-btns .btn { min-height: 52px; display: grid; place-items: center; font-weight: 800; }
+html.bb-phone-tabs .bb-res-btns .btn.start { grid-column: 1 / -1; background: var(--cta); border-color: var(--cta); color: #fff; }
+html.bb-phone-tabs .bb-res-btns .bb-coach-next { grid-column: 1 / -1; }
+html.bb-phone-tabs .bb-res-btns .bb-coach-next { padding-top: 6px; gap: 6px; }
+html.bb-phone-tabs .bb-res-btns .bb-coach-next .bb-row-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+html.bb-phone-tabs .bb-res-btns .btn { padding: 0 8px; text-align: center; }
+
+/* The match's other sheets (⋯, stats, a building, give up) close like the rule sheet: a 44 px ✕. */
+.bb-sheets .sh-h .x { width: 44px; height: 44px; margin: -6px -6px -6px 0; font-size: 20px; color: var(--sh-ink); border-radius: 10px; }
+.bb-sheets .sh-h .x:focus:not(:focus-visible) { outline: none; }
+
+/* The snackbar, above the dock and the tabs. */
+html.bb-phone-tabs .bb-snack { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+html.bb-phone-tabs:has(.bb-cockpit.docked) .bb-snack { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+/* With a rule sheet open the snackbar would cover its buttons: it shows under the match bar instead. */
+html.bb-phone-tabs:has(.bb-rs-wrap:not([hidden])) .bb-snack { top: calc(56px + env(safe-area-inset-top, 0px)); bottom: auto; }
+.sheet-toast.snack { left: 8px; right: 8px; transform: none; max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 6px 0 14px;
+  border-radius: 12px; font-size: 15px; font-weight: 600; text-align: left; }
+.sheet-toast.snack span { flex: 1; }
+.snack-act { height: 44px; padding: 0 14px; border: 0; background: none; color: #f2c14e; font: inherit; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+:root[data-theme="dark"] .sheet-toast.snack { background: #e2e9e8; color: #15222a; }
+:root[data-theme="dark"] .snack-act { color: #8a5a00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sheet-toast.snack { background: #e2e9e8; color: #15222a; }
+  :root:not([data-theme="light"]) .snack-act { color: #8a5a00; }
+}
+.bb-stats-sheet, .bb-bsheet { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-radius: 12px; background: #0c1114; color: var(--hud-ink); }
+.bb-stats-sheet .bb-tile { width: auto; }
+.bb-stats-sheet .bb-board, .bb-stats-sheet .bb-clock { grid-column: 1 / -1; width: auto; max-width: none; }
+.bb-bsheet { display: grid; grid-template-columns: 1fr; }
+.bb-bsheet .bb-bcard-x, .bb-bsheet .bb-bcard-zoom { display: none; }
+.sheet-wrap .sheet .sh-body { padding-bottom: 6px; }
+.sheet-wrap .opt .o-t small { white-space: normal; }
+
+/* ---------- a rule in a sheet (phone-sheet.js) ---------- */
+.bb-rs-wrap.light { background: rgba(5, 10, 20, .22); }
+.bb-rs-wrap .sheet.bb-rs { padding: 0; max-height: 88%; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 -10px 30px rgba(0, 0, 0, .25); font-size: 15px; }
+.bb-rs .grab { margin: 8px auto 2px; flex: none; }
+.bb-rs-h { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 6px 8px 14px; }
+.bb-rs-h .t { flex: 1; min-width: 0; }
+.bb-rs-h .t > small { display: block; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.bb-rs-h .t > b { display: block; font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-rs-x { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.bb-rs-h .bb-rs-x:first-child { margin-left: -10px; }
+.bb-rs-tog { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.bb-rs-tog .k { width: 36px; height: 22px; border-radius: 999px; background: var(--idle); position: relative; }
+.bb-rs-tog .k::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.bb-rs-tog[aria-checked="true"] .k { background: var(--ok); }
+.bb-rs-tog[aria-checked="true"] .k::after { left: 17px; }
+.bb-rs-tog:disabled { opacity: .45; cursor: default; }
+.bb-rs-steps { display: flex; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.bb-rs-steps > span { display: inline-flex; align-items: center; gap: 5px; }
+.bb-rs-steps b { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--panel-2); font-size: 11px; }
+.bb-rs-steps .on { color: var(--ink); } .bb-rs-steps .on b { background: var(--snow-on); color: #fff; }
+.bb-rs-steps .done b { background: var(--ok); color: var(--firing-ink); }
+.bb-rs-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 6px; }
+.bb-rs-why { margin: 0 14px 10px; padding: 8px 10px; border-radius: 10px; font-size: 14px; font-weight: 600; display: flex; gap: 8px; align-items: flex-start; line-height: 1.3; background: var(--bg); color: var(--muted); }
+.bb-rs-why[hidden] { display: none; }
+.bb-rs-why .d { width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; flex: none; background: var(--idle); }
+.bb-rs-why.firing { background: color-mix(in srgb, var(--ok) 14%, var(--panel)); color: var(--ink); } .bb-rs-why.firing .d { background: var(--ok); }
+.bb-rs-why.waiting { background: color-mix(in srgb, var(--signal-bg) 26%, var(--panel)); color: var(--ink); } .bb-rs-why.waiting .d { background: #e0a800; }
+.bb-rs-picked { margin: 2px 14px 10px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.bb-rs-picked em { font-style: normal; color: var(--bb-cond); font-weight: 800; }
+.bb-rs-sent { margin: 0 14px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); display: grid; gap: 8px; }
+.bb-rs-sent .ln { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: start; gap: 4px; }
+.bb-rs-sent .ln > i { font-style: normal; font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-top: 14px; }
+.bb-rs-sent .ln > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 17px; font-weight: 600; }
+.bb-tw { display: contents; }
+.bb-tw > span { align-self: center; }
+.bb-rs-sent .then { color: var(--muted); font-size: 14px; }
+.bb-tk { min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-bottom: 3px solid currentColor; border-radius: 10px;
+  background: var(--bb-cond-bg); color: var(--bb-cond); font: inherit; font-weight: 700; font-size: 17px; cursor: pointer; }
+.bb-tk.kind { border-bottom-style: dashed; }
+.bb-tk.op { min-width: 44px; justify-content: center; }
+.bb-tw.train .bb-tk, .bb-tw.army .bb-tk { background: var(--bb-act-bg); color: var(--bb-act); }
+.bb-tw.build .bb-tk { background: var(--bb-build-bg); color: var(--bb-build); }
+.bb-tw.switch .bb-tk, .bb-tw.swt .bb-tk { background: var(--signal-bg); color: var(--on-signal); }
+.bb-tk.join { background: none; color: var(--muted); border-bottom: 3px dotted var(--muted); }
+.bb-tk.sel, .bb-rs-plus.sel { outline: 3px solid var(--signal-bg); outline-offset: 2px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--signal-bg) 30%, transparent); }
+.bb-tk .was { font-size: 11px; font-weight: 700; color: var(--muted); }
+.bb-tk:focus-visible, .bb-rs-pick button:focus-visible, .bb-rs-foot button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.bb-rs-plus { min-height: 44px; padding: 0 12px; border: 1.5px dashed var(--line); border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.bb-rs-pick { padding: 12px 14px 0; display: grid; gap: 10px; }
+.bb-rs-pick h3 { margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.bb-rs-num { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.bb-rs-num button { width: 60px; height: 60px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); font-size: 28px; cursor: pointer; }
+.bb-rs-num output { font-size: 54px; font-weight: 800; min-width: 2.2ch; text-align: center; font-variant-numeric: tabular-nums; line-height: 1; }
+.bb-rs-quick { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.bb-rs-quick button, .bb-rs-opts button, .bb-rs-seg button, .bb-rs-tools button, .bb-rs-place button, .bb-cd, .bb-rs-wide {
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
+.bb-rs-quick button { height: 46px; font-weight: 700; font-size: 16px; }
+.bb-rs-quick button.on, .bb-rs-opts button.on, .bb-rs-seg button.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.bb-rs-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bb-rs-opts.ops { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.bb-rs-opts.one { grid-template-columns: 1fr; }
+.bb-rs-opts button { min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; text-align: left; font-weight: 700; font-size: 15px; }
+.bb-rs-opts.ops button { justify-content: center; font-size: 20px; padding: 0; }
+.bb-rs-opts button img { width: 30px; height: 30px; object-fit: contain; flex: none; }
+.bb-rs-opts button small { display: block; font-weight: 600; font-size: 13px; color: var(--muted); }
+.bb-rs-opts button.on small { color: inherit; }
+.bb-rs-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.bb-rs-seg button { height: 44px; border: 0; border-left: 1px solid var(--line); border-radius: 0; font-weight: 700; font-size: 14px; }
+.bb-rs-seg button:first-child { border-left: 0; }
+.bb-rs-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.bb-rs-tools button { height: 62px; border-radius: 12px; display: grid; place-content: center; justify-items: center; gap: 3px; font-size: 13px; font-weight: 700; }
+.bb-rs-tools button.danger, .bb-rs-wide.danger { color: var(--danger); }
+.bb-rs-tools button:disabled { opacity: .4; cursor: default; }
+.bb-rs-wide { min-height: 48px; font-weight: 700; }
+.bb-rs-note { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.bb-rs-place { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bb-rs-place button { min-height: 60px; padding: 8px 12px; text-align: left; font-weight: 800; font-size: 15px; border-width: 1.5px; border-radius: 12px; }
+.bb-rs-place button small { display: block; font-weight: 600; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.bb-rs-place button.on { border: 2px solid var(--ink); background: var(--panel); box-shadow: inset 0 0 0 1px var(--ink); }
+/* The picker's tabs, like the pick-up deck's, and its cards. */
+.bb-ptabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; border-bottom: 3px solid var(--snow-on); }
+.bb-ptab { height: 44px; border: 0; border-radius: 8px 8px 0 0; background: var(--snow-tab); color: var(--snow-tab-ink); font: inherit; font-weight: 800; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; padding: 0 4px; }
+.bb-ptab.on { background: var(--snow-on); color: #fff; }
+.bb-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-bottom: 4px; }
+.bb-cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bb-cd { min-height: 64px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-width: 1.5px; border-radius: 12px; text-align: left; font-weight: 700; font-size: 15px; line-height: 1.2; }
+.bb-cd > svg { flex: none; color: var(--muted); }
+.bb-cd.art { flex-direction: column; justify-content: flex-end; text-align: center; gap: 4px; min-height: 104px; padding: 6px 4px 8px; font-size: 14px; }
+.bb-cd.art img { width: 56px; height: 56px; object-fit: contain; }
+.bb-cd.art.wide { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; min-height: 56px; padding: 6px 12px; text-align: left; }
+.bb-cd.art.wide img, .bb-cd.art.wide svg { width: 36px; height: 36px; }
+.bb-cd.new { border-style: dashed; color: var(--muted); }
+.bb-rs-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--panel); }
+.bb-rs-err { flex: 1 1 100%; margin: 0; color: var(--danger); font-weight: 700; font-size: 14px; }
+.bb-rs-ask { flex: 1 1 100%; font-weight: 700; }
+.bb-rs-btn { height: 52px; padding: 0 16px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); font: inherit; font-weight: 800; font-size: 16px; cursor: pointer; }
+.bb-rs-btn.cta, .bb-rs-btn.full, .bb-rs-btn.danger { flex: 1; }
+.bb-rs-btn.cta { background: var(--cta); border-color: var(--cta); color: #fff; }
+.bb-rs-btn.danger { color: var(--danger); }
+.bb-rs-btn small { font-weight: 600; }
+.bb-rs-btn:disabled { opacity: .6; cursor: default; }
+
+/* Turned sideways: the tabs become a rail down the left, the switches float bottom right, and a rule's
+   sheet is a panel on the right with the match still showing to its left. */
+@media (orientation: landscape) and (max-height: 500px) {
+  html.bb-phone-tabs .bb-cockpit.bb-tabbed { grid-template-columns: calc(76px + env(safe-area-inset-left, 0px)) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  html.bb-phone-tabs .bb-mbar { display: none; }
+  html.bb-phone-tabs .bb-cockpit.bb-tabbed .bb-left, html.bb-phone-tabs .bb-cockpit.bb-tabbed .bb-right { grid-row: 1; grid-column: 2; }
+  html.bb-phone-tabs .bb-tabbar { grid-row: 1; grid-column: 1; flex-direction: column; height: auto; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    background: var(--snow); border: 0; border-right: 3px solid #d4661b; }
+  html.bb-phone-tabs .bb-rail-only { display: grid; place-items: center; min-height: 52px; border: 0; background: none; color: #c9d8ea; cursor: pointer; }
+  html.bb-phone-tabs .bb-rail-sp { flex: 1; min-height: 0; }
+  .bb-tabbar [role="tab"] { flex: none; min-height: 72px; color: #c9d8ea; font-size: 12.5px; border-top: 0; }
+  .bb-tabbar [role="tab"] .l { flex-direction: column; gap: 2px; }
+  .bb-tabbar [role="tab"][aria-selected="true"] { color: #fff; background: rgba(255, 255, 255, .12); box-shadow: inset 3px 0 0 #f2c14e; }
+  .bb-tabbar small, .bb-dots { color: #c9d8ea; }
+  .bb-dots { flex-wrap: wrap; justify-content: center; width: 52px; }
+  .bb-dots i { width: 7px; height: 7px; }
+  html.bb-phone-tabs .bb-dock { position: fixed; right: max(8px, env(safe-area-inset-right, 0px)); bottom: 8px; z-index: 6; background: none; border: 0; padding: 0; overflow: visible; }
+  html.bb-phone-tabs .bb-cockpit[data-tab="rules"] .bb-dock { display: none; }
+  .bb-sw { flex: none; padding: 0 14px; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+  html.bb-phone-tabs .bb-sl-clock { display: inline-flex; align-items: baseline; gap: 4px; color: #fff; }
+  .bb-sl-clock b { font-size: 18px; } .bb-sl-clock small { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--hud-muted); }
+  html.bb-phone-tabs .bb-rl { right: auto; width: min(400px, 50%); }
+  html.bb-phone-tabs .bb-snack { bottom: 8px; }
+  html.bb-phone-tabs:has(.bb-rs-wrap:not([hidden])) .bb-snack { top: auto; bottom: 8px; right: 396px; }
+  .bb-rs-wrap, .bb-rs-wrap.light { background: none; pointer-events: none; justify-content: flex-end; align-items: stretch; }
+  .bb-rs-wrap .sheet.bb-rs { pointer-events: auto; width: 380px; max-width: 380px; max-height: none; height: 100%; border-radius: 0; box-shadow: -10px 0 30px rgba(0, 0, 0, .3); }
+  .bb-rs .grab { display: none; }
+  html.bb-phone-tabs .bb-res-hero { height: 120px; }
+}
+
+/* The 2D map is always the night map, to match the dark overlays over it (cockpit-2d.js reads these). */
+.bb-2d-box { --terrain-open: #1f2a30; --terrain-grid: rgba(226, 233, 232, 0.04); --terrain-rock: #48555b; --terrain-rock-hi: #5b686e; --ore: #f2c14e;
+  --fog: rgba(12, 17, 20, 0.62); --outline: #0a0f12; --glyph: #0a0f12; --ink: #e2e9e8; --panel: #0b1014; --ok: #5fd3a8; --danger: #ff8a7a; --focus: #7cc7f0; background: #0b1014; }

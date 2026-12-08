@@ -17,7 +17,7 @@ const KEEP_CHECK = (on) => ({ on, label: 'Keep it at this level', sub: 'Replace 
 
 /**
  * ctx: { plan() (the plan object, changed in place), replace(plan), changed(), decks() ([{id, name, plan}]),
- *        sheets (sheets.js) }
+ *        sheets (../sheets.js) }
  */
 export function createDeck(ctx) {
   const ui = { tab: 'start' };

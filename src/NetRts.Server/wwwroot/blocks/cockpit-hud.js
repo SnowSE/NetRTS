@@ -50,7 +50,7 @@ function trendTile(history, status, key, label, tone) {
 }
 
 /** Everyone when it fits; with lots of players, the top four, then you. */
-function scoreboard(state, status) {
+export function scoreboard(state, status) {
   const players = rankPlayers(state?.players).map(({ p, total, rank }) => ({ ...p, total, rank, me: p.slot === status?.slot }));
   if (!players.length) return '';
   let rows = players;

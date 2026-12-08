@@ -140,6 +140,29 @@ public class BlockRuleOptionTests
         Assert.Empty(rules[0].UnitIds.Intersect(rules[1].UnitIds));
     }
 
+    [Fact]
+    public void Each_rule_counts_the_ticks_it_fired_and_keeps_the_count_when_it_moves()
+    {
+        var trains = Rule(Always, TrainWorker);
+        var never = Rule(Count("workers", ">", 999), TrainWorker);
+        var firedAtSwap = 0;
+        var (bot, sim) = Run(new BlockProgramDto { Rules = [trains, never] }, ticks: 80, everyTick: (bot, t) =>
+        {
+            if (t == 40)
+            {
+                var rules = bot.Status(Guid.Empty, MatchStatus.Active, 0).Rules;
+                firedAtSwap = rules[0].FiredTicks;
+                Assert.Equal(0, rules[1].FiredTicks);
+                bot.Apply(new BlockProgramDto { Rules = [never, trains with { }] });   // the same rule, moved down
+            }
+        });
+
+        Assert.True(firedAtSwap > 0, "the train rule never fired");
+        var after = Rules(bot, sim);
+        Assert.Equal(0, after[0].FiredTicks);
+        Assert.True(after[1].FiredTicks > firedAtSwap, $"{after[1].FiredTicks} after the move, {firedAtSwap} before");
+    }
+
     [Theory]
     [InlineData("{\"kind\":\"enemies\",\"what\":\"dragons\",\"op\":\">=\",\"value\":1}", "can't count enemy 'dragons'")]
     [InlineData("{\"kind\":\"underAttack\",\"what\":\"moon\"}", "can't watch 'moon'")]

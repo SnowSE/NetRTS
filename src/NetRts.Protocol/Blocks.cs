@@ -157,6 +157,12 @@ public sealed record BlockRuleStatusDto
 
     /// <summary>How close a count condition is to coming true, 0-100, when it has a number to reach.</summary>
     public int? Progress { get; init; }
+
+    /// <summary>
+    /// How many ticks this rule has been firing so far this match. Counted by what the rule checks and does, so it
+    /// carries over to a new program version where the rule moved; an edited rule starts again from 0.
+    /// </summary>
+    public int FiredTicks { get; init; }
 }
 
 public sealed record BlockStatsDto

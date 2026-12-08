@@ -104,14 +104,15 @@ export class MapView {
 
   /**
    * Size the canvas to availW × availH CSS pixels. The tile size at zoom 1 is the largest integer
-   * (in device pixels) that shows the whole map; zooming in then uses the full canvas.
+   * (in device pixels) that shows the whole map; zooming in then uses the full canvas. fill: the canvas
+   * takes all of availH even where the map is shorter (the cockpit's 2D view, zoomed in on a phone).
    */
-  fit(availW, availH) {
+  fit(availW, availH, { fill = false } = {}) {
     if (!this.map) return;
     const dpr = window.devicePixelRatio || 1;
     const { width: W, height: H } = this.map;
     const T = Math.max(2, Math.floor(Math.min(availW / W, availH / H) * dpr));
-    const cw = Math.round(availW * dpr), ch = Math.round(Math.min(availH, (H * T) / dpr) * dpr);
+    const cw = Math.round(availW * dpr), ch = Math.round((fill ? availH : Math.min(availH, (H * T) / dpr)) * dpr);
     if (T === this.T && this.canvas.width === cw && this.canvas.height === ch) return;
     this.T = T;
     this.canvas.width = cw;

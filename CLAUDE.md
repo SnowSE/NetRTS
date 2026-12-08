@@ -61,10 +61,13 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | Live match stream (SSE, backoff, gone, end) | `wwwroot/matchfeed.js` `openMatchFeed` | |
 | 3D view on a page | `wwwroot/3d/mount.js` `mount3d` | |
 | Clock, progress bar, building details | `wwwroot/matchui.js` | |
-| Block Bot rule editing (sessions, saving, limits, moves, undo/redo) | `wwwroot/blocks/editor-core.js` `EditorCore` | the two styles extend it: cards `rule-editor.js`, drag-and-drop `block-editor.js`, picked in `editors.js` |
+| Block Bot rule editing (sessions, saving, limits, moves, undo/redo) | `wwwroot/blocks/editor-core.js` `EditorCore` | the styles extend it: cards `rule-editor.js`, drag-and-drop `block-editor.js`, and the cockpit's phone Rules tab `phone-editor.js`, picked in `editors.js` |
 | Block Bot block words, inputs and choices | `wwwroot/blocks/editor-parts.js` | both editor styles draw from it |
+| A rule in plain English (titles, "when" lines, icons, art) | `wwwroot/blocks/rule-words.js` | the phone Rules list, its rule sheet (`phone-sheet.js`) and the result screen |
+| The cockpit on a phone (match bar, Watch/Rules tabs, rule line, switch dock) | `wwwroot/blocks/cockpit-tabs.js` `phoneTabs` | `cockpit.js` fills it; sheets and the Undo snackbar come from `wwwroot/sheets.js`; its CSS is `wwwroot/blocks/phone.css` |
 | A strategy as code (the edit page's Python / C# download) | rules: `wwwroot/blocks/python.js`, `csharp.js`; bots: `wwwroot/blocks/export/*.txt` | `BlockExportTests`: every block kind has code, every call is on the bot, the bots parse/build |
 | Page lifetime (timers, listeners, late replies) | `util.js` `mountScope` | |
+| Bottom sheets and toast on a phone | `wwwroot/sheets.js` `createSheets` (styles in `styles.css`, colors from `--sh-*`) | the Pick-up Game, Block Bot's phone editor |
 | Browser storage | `wwwroot/storage.js` (API keys in sessionStorage unless the player opts in) | |
 | Player names, ranking, `fmt`, `downloadJson`, `botLabel` | `wwwroot/util.js` | |
 

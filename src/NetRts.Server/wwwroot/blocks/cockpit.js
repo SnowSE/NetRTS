@@ -1,17 +1,20 @@
-// #/blocks/match/<id>: the cockpit. The match in the 3D view, your rules lighting up as they fire,
-// switches to flip, and each rule saved into the running match as you change it.
-import { api, html, raw, setHtml, patchHtml, displayName, outcomeText, mountScope, playerNames, matchup, setTitle } from '../util.js';
-import { say } from '../lore.js';
+// #/blocks/match/<id>: the cockpit. The match in the 3D view (or the 2D map), your rules lighting up as
+// they fire, switches to flip, and each rule saved into the running match as you change it.
+import { api, html, raw, setHtml, patchHtml, displayName, outcomeText, mountScope, playerNames, matchup, setTitle, fmt } from '../util.js';
+import { say, buildingName } from '../lore.js';
 import { openMatchFeed } from '../matchfeed.js';
 import { mount3d } from '../3d/mount.js';
 import { sidePanel } from './split.js';
-import { getStrategy, putStrategy, newStrategy, matchRecords, recordMatch, player, authed, themed, clone } from './store.js';
+import { getStrategy, putStrategy, newStrategy, matchRecords, recordMatch, player, authed, themed, clone, prefs, setPref } from './store.js';
 import { RULES, LIMITS, sameProgram } from './program.js';
-import { createEditor, restyle, markStyle } from './editors.js';
+import { createEditor, restyle, rephone, markStyle } from './editors.js';
 import { ICON } from './icons.js';
-import { StatHistory, hudHtml, buildingCardHtml, qualityIcon, soundIcon } from './cockpit-hud.js';
+import { StatHistory, hudHtml, scoreboard, buildingCardHtml, qualityIcon, soundIcon } from './cockpit-hud.js';
 import { coachFor, mountCoach } from './coach.js';
-import { phoneTabs, tabBarHtml, nowHtml } from './cockpit-tabs.js';
+import { phoneTabs, tabBarHtml, matchBarHtml, watchLinesHtml } from './cockpit-tabs.js';
+import { ruleTitle } from './rule-words.js';
+import { howRulesText } from './editor-parts.js';
+import { mount2d } from './cockpit-2d.js';
 
 // Home: your base from above, a little zoomed out. The view starts there; the ⌂ button comes back.
 const HOME_VIEW = { dist: 16, pitch: 1.05 };
@@ -30,11 +33,16 @@ export function mountCockpit(main, matchId) {
   let summary = null;       // the match (GET /matches/{id})
   let status = null;        // your Block Bot in it (GET /blocks/matches/{id}/status)
   let strategy = null;      // the strategy being edited here (saved in the locker as you go)
+  let overShown = false;    // the match ended and the Rules list was redrawn for reading
   let editor = null;
   let lastState = null;     // the newest spectator frame
   let mapData = null;
   let view3d = null;
+  let stop3d = null;        // disposes the 3D view (the 2D map doesn't need it running)
   let audio = null;
+  let view2d = null;
+  let flat = prefs().cockpitView === '2d';   // the 2D map instead of the 3D view (remembered)
+  const shown = () => (flat ? view2d : view3d);
   let feed = null;
   let hovered = null;
   let applying = false;
@@ -47,18 +55,19 @@ export function mountCockpit(main, matchId) {
   main.classList.add('wide', 'bb-full');
   setHtml(main, html`
     <section class="bb-cockpit" id="bb-cockpit">
+      ${matchBarHtml()}
       <aside class="bb-left" id="bb-left" aria-label="Your rules">
         <div class="bb-left-head">
           <div class="bb-bar">
             <a href="#/blocks" class="bb-back">← My strategies</a>
             <span class="bb-live-pill" id="bb-pill">LIVE</span>
             <span class="bb-spacer"></span>
-            <a class="btn ghost small-btn" href="#/match/${matchId}">Spectator view</a>
+            <a class="btn ghost small-btn bb-spectate" href="#/match/${matchId}">Spectator view</a>
             <button type="button" class="btn ghost small-btn" id="bb-surrender">Give up</button>
           </div>
           <h1 class="bb-match-title" id="bb-title">Loading the match…</h1>
           <p class="small muted bb-running" id="bb-running"></p>
-          <button type="button" class="link-btn bb-layout" id="bb-layout"></button>
+          <button type="button" class="link-btn bb-layout" id="bb-layout">Try the phone layout: Watch and Rules tabs</button>
           <div class="bb-waiting" id="bb-waiting" aria-live="polite" hidden></div>
         </div>
         <div id="bb-coach-slot"></div>
@@ -86,12 +95,15 @@ export function mountCockpit(main, matchId) {
       <div class="bb-right" id="bb-right">
         <div class="bb-3d-wrap">
           <div class="map3d bb-3d" id="bb-3d"></div>
+          <div class="bb-3d bb-2d-box" id="bb-2d" hidden></div>
           <div class="map-controls float hud-dark bb-view-left" role="group" aria-label="Camera">
             <button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button>
             <button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (−)">−</button>
             <button type="button" data-home aria-label="Home: center on my base" title="Home: center on my base (H)">${raw(HOME_ICON)}</button>
           </div>
           <div class="map-controls float hud-dark bb-view-right" role="group" aria-label="Sound and picture">
+            <button type="button" id="bb-dim" class="bb-dim"></button>
+            <span class="bb-dimseg" role="group" aria-label="3D view or 2D map"><button type="button" data-dim="3d">3D</button><button type="button" data-dim="2d">2D</button></span>
             <button type="button" id="bb-sound" aria-pressed="true" aria-label="Sound"></button>
             <button type="button" id="bb-quality" aria-label="Picture quality"></button>
           </div>
@@ -99,7 +111,7 @@ export function mountCockpit(main, matchId) {
           <aside class="map3d-card bb-bcard hud-dark" id="bb-bcard" aria-label="The building you clicked" aria-live="polite" hidden></aside>
           <div class="overlay-msg boxed hud-dark" id="bb-3d-msg"><p id="bb-3d-msg-text">Building the 3D valley…</p></div>
           <div class="bb-result" id="bb-result" hidden></div>
-          ${nowHtml()}
+          ${watchLinesHtml()}
         </div>
       </div>
       ${tabBarHtml()}
@@ -109,7 +121,12 @@ export function mountCockpit(main, matchId) {
   // The first match from "Start now": the coach's steps over the match, and where to go next at the end.
   const coach = coachFor(matchId) ? mountCoach(scope, root, matchId, () => ({ editor, status, summary })) : null;
   // On a phone: Watch and Rules tabs (or the old one long page, if the player picked it).
-  const tabs = phoneTabs(root, scope);
+  const tabs = phoneTabs(root, scope, {
+    onMode: () => { if (editor) editor = rephone(editor, tabs.phone()); },
+    onRule: (i) => editor?.openRule?.(i),
+    menu: menuItems,
+    stats: () => (status ? html`<div class="bb-stats-sheet hud-dark">${hudHtml({ state: lastState, summary, status, history })}</div>` : ''),
+  });
 
   // The cockpit fills the window under the site's top bar: the rules scroll on the left, the view stays put.
   const fitHeight = () => root.style.setProperty('--bb-top', `${Math.max(0, root.getBoundingClientRect().top + window.scrollY)}px`);
@@ -130,6 +147,11 @@ export function mountCockpit(main, matchId) {
     }
     editor = createEditor($('bb-editor'), {
       compact: true,
+      phone: tabs.phone(),   // the Rules tab on a phone: a line a rule, each changed in its own bottom sheet
+      snack: (msg, action) => tabs.snack(msg, action),
+      watching: () => root.dataset.tab === 'watch',
+      over: () => summary?.status === 'Completed' || status?.matchStatus === 'Completed',
+      editHref: () => `#/blocks/edit/${strategy?.id ?? ''}`,
       program: strategy.program,
       // Each rule's Save (and each on/off, move or delete) sends the whole program in as a new version.
       onSave: async (p) => {
@@ -187,8 +209,8 @@ export function mountCockpit(main, matchId) {
     const sw = Object.entries(status.switches || {});
     const buttons = html`${sw.map(([name, on]) => html`<button type="button" class="bb-switch" data-switch="${name}" aria-pressed="${on}">${name}<span>${on ? 'ON' : 'off'}</span></button>`)}`;
     setHtml($('bb-switches'), sw.length ? buttons : html`<p class="small muted">None yet: add one from a check’s ▾, like “Attack!”.</p>`);
-    setHtml($('bb-now-switches'), buttons);
-    tabs.update(status, summary);
+    editor?.setLive?.(status);
+    tabs.update(status, summary, lastState);
     setHtml($('bb-versions'), html`${(status.versions || []).map((v) => html`<li${v.version === status.version ? ' aria-current="true"' : ''}><b>v${v.version}</b> <span class="muted">from tick ${v.tick}</span></li>`)}`);
     history.add(status);
     renderHud();
@@ -197,10 +219,17 @@ export function mountCockpit(main, matchId) {
 
   async function flip(name) {
     const on = !status?.switches?.[name];
+    // It shows the new position at once, and goes back if the match won't take it.
+    const before = status;
+    if (status) { status = { ...status, switches: { ...status.switches, [name]: on } }; renderSide(); }
     try {
       status = await scope.wait(authed(themed(`/api/v1/blocks/matches/${matchId}/switches`), { method: 'PUT', body: { name, on } }));
       renderSide();
-    } catch (e) { setMsg(e.message); later(() => setMsg(''), 3000); }
+    } catch (e) {
+      if (before && status?.switches?.[name] === on) { status = { ...status, switches: { ...status.switches, [name]: !on } }; renderSide(); }
+      if (tabs.phone()) tabs.snack(e.message);
+      else { setMsg(e.message); later(() => setMsg(''), 3000); }
+    }
   }
 
   // ---- the match
@@ -217,13 +246,13 @@ export function mountCockpit(main, matchId) {
     if (summary.status === 'Completed') {
       const won = summary.outcome?.winnerId === player()?.playerId;
       result.hidden = false;
-      setHtml(result, html`<h2>${won ? 'You won!' : summary.outcome?.winnerId ? 'Good game' : 'A draw'}</h2>
-        <p>${outcomeText(summary.outcome, summary.players)}</p>
-        <div class="bb-row-btns"><a class="btn start" href="#/blocks">Play again</a><a class="btn ghost" href="#/blocks/edit/${strategy?.id ?? ''}">Edit this strategy</a><a class="btn ghost" href="#/match/${matchId}">Watch the replay</a></div>`);
-      coach?.ended(result);
+      setHtml(result, resultHtml(won));
+      coach?.ended(result.querySelector('.bb-res-btns'));
+      if (!overShown && editor) { overShown = true; editor.closeSheet(); editor.render(); }   // the rules, for reading now
+      editor?.renderStatus();
     }
     renderWaiting();
-    tabs.update(status, summary);
+    tabs.update(status, summary, lastState);
     if (summary.status === 'Waiting') {
       setMsg(`Waiting for players: ${summary.players.length} of ${summary.maxPlayers} seats taken.`);
       waitingMsg = true;
@@ -231,6 +260,58 @@ export function mountCockpit(main, matchId) {
       waitingMsg = false;
       setMsg('');
     }
+  }
+
+  /**
+   * The result: who won and how, the scoreboard, the rules that fired most (status.rules' firedTicks), and
+   * where to go next. On a phone it fills the Watch tab under a strip of the final map.
+   */
+  function resultHtml(won) {
+    const o = summary.outcome;
+    // Two copies of one rule share a count (the server keys it by the rule's words): the first copy stands for both.
+    const seen = new Set();
+    const ranked = (status?.rules ?? []).map((r, i) => ({ ...r, i })).filter((r) => r.firedTicks > 0)
+      .filter((r) => { const k = JSON.stringify(status.program?.rules?.[r.i] ?? r.i); return !seen.has(k) && seen.add(k); })
+      .sort((a, b) => b.firedTicks - a.firedTicks || a.i - b.i).slice(0, 3);
+    const others = summary.players.filter((p) => p.playerId !== player()?.playerId);
+    const vs = !others.length ? 'Match over' : others.every((p) => p.isHouseBot)
+      ? (others.length === 1 ? 'vs a house bot' : `vs ${others.length} house bots`)
+      : others.some((p) => p.isHouseBot) ? `vs ${others.length} bots` : others.length === 1 ? 'vs another player' : `vs ${others.length} players`;
+    const most = ranked[0]?.firedTicks ?? 1;
+    const versions = status?.versions?.length ?? 1;
+    return html`
+      <div class="bb-res-hero">
+        <small>${vs}</small>
+        <h2>${won ? 'You won!' : o?.winnerId ? 'Good game' : 'A draw'}</h2>
+        <p>${outcomeText(o, summary.players)}</p>
+      </div>
+      <div class="bb-res-body">
+        <div class="bb-res-board hud-dark">${scoreboard(lastState, status)}</div>
+        ${ranked.length ? html`<section class="bb-res-most" aria-labelledby="bb-res-most-h"><h3 id="bb-res-most-h">Your rules that did the most</h3>
+          <ol>${ranked.map((r) => html`<li><span class="bb-nb" data-state="firing" aria-hidden="true">${r.i + 1}</span><span class="t"><b>${ruleTitle(status.program?.rules?.[r.i])}</b><span class="bar" aria-hidden="true"><span style="width:${Math.round((r.firedTicks / most) * 100)}%"></span></span></span><em>${fmt(r.firedTicks)} ticks</em></li>`)}</ol></section>` : ''}
+        <p class="small muted">You sent in ${versions} version${versions === 1 ? '' : 's'}. Your strategy is saved as ${strategy?.program?.name ?? 'a strategy'}.</p>
+      </div>
+      <div class="bb-row-btns bb-res-btns"><a class="btn start" href="#/blocks">Play again</a><a class="btn ghost" href="#/blocks/edit/${strategy?.id ?? ''}">Edit strategy</a><a class="btn ghost" href="#/match/${matchId}">Watch the replay</a></div>`;
+  }
+
+  /** The ⋯ sheet on a phone: sound, picture, how rules work, versions, the spectator view, the old layout, give up. */
+  function menuItems() {
+    const active = summary?.status === 'Active';
+    const items = [];
+    if (audio) items.push({ label: audio.settings.muted ? 'Sound: off' : 'Sound: on', sub: 'Tap to turn it ' + (audio.settings.muted ? 'on' : 'off'), fn: () => { audio.unlock(); audio.set('muted', !audio.settings.muted); renderViewTools(); } });
+    if (view3d) items.push({ label: `Picture: ${view3d.qualityName}`, sub: 'Tap for the next setting', fn: () => { view3d.cycleQuality(); renderViewTools(); } });
+    items.push({ label: 'How rules work', sub: howRulesText(), fn: () => {} });
+    const vs = status?.versions ?? [];
+    const now = vs.find((v) => v.version === status?.version);
+    if (now) items.push({ label: `v${now.version} is playing`, sub: `Since tick ${fmt(now.tick)}. You've sent in ${vs.length} version${vs.length === 1 ? '' : 's'} this match.`, fn: () => {} });
+    items.push(
+      { label: 'Spectator view', sub: 'Watch it the way everyone else does', fn: () => { location.hash = `#/match/${matchId}`; } },
+      { label: 'Use the old layout', sub: 'The match on top, your rules under it', fn: () => tabs.setTabs(false) });
+    if (active) items.push({ label: 'Give up', danger: true, fn: () => tabs.sheets.list('Give up this match?', [
+      { label: 'Give up', sub: 'Your bot leaves the match', danger: true, fn: () => scope.wait(authed(`/api/v1/matches/${matchId}/surrender`, { method: 'POST' })).catch((ex) => tabs.snack(ex.message)) },
+      { label: 'Keep playing', fn: () => {} },
+    ]) });
+    return items;
   }
 
   /** A match waiting for people: who's in, how others find it, and (for whoever created it) Start now. */
@@ -302,23 +383,27 @@ export function mountCockpit(main, matchId) {
     renderSide();
     renderApply();
     if (view3d && status.slot >= 0 && view3d.vision !== status.slot) view3d.setVision(status.slot);
+    if (view2d && status.slot >= 0 && view2d.view.vision !== status.slot) view2d.setVision(status.slot);
     highlight();
     if (status.matchStatus !== 'Completed') later(pollStatus, Math.max(400, Math.min(1000, summary?.tickIntervalMs ?? 1000)));
   }
 
   /** The map and every frame while it plays; for a match already over (live: false), its final positions. */
   function openFeed(live) {
-    if (feed || !view3d) return;
+    if (feed || !shown()) return;
     feed = openMatchFeed(matchId, {
       live,
       onMap: (map) => {
         mapData = map;
-        view3d.setMap(map);
-        if (status?.slot >= 0) view3d.setVision(status.slot);
+        for (const v of [view3d, view2d]) {
+          v?.setMap(map);
+          if (status?.slot >= 0) v?.setVision(status.slot);
+        }
       },
       onState: (s) => {
         lastState = s;
-        view3d.setState(s);
+        view3d?.setState(s);
+        view2d?.setState(s);
         if (pickedId != null) renderBuildingCard();
         if (!homed) goHome();
       },
@@ -327,9 +412,10 @@ export function mountCockpit(main, matchId) {
     });
   }
 
-  // ---- the 3D view
+  // ---- the view: 3D, or the 2D map
 
   async function start3d() {
+    setMsg('Building the 3D valley…');
     try {
       const v = await mount3d($('bb-3d'), {
         scope,
@@ -341,20 +427,59 @@ export function mountCockpit(main, matchId) {
       });
       scope.cleanup(v.dispose);
       ({ view3d, audio } = v);
+      stop3d = v.dispose;
     } catch (e) {
-      setMsg(`The 3D view couldn’t start here (${e?.message || 'no WebGL'}). Your bot is still playing.`);
+      await setFlat(true);
+      setMsg(`The 3D view couldn’t start here (${e?.message || 'no WebGL'}), so this is the 2D map.`);
+      later(() => setMsg(''), 5000);
       return;
     }
+    if (mapData) view3d.setMap(mapData);
+    if (lastState) view3d.setState(lastState);
+    if (status?.slot >= 0) view3d.setVision(status.slot);
     audio.setActive(true);
     // The same viewer as the spectator page: its quality adapts to the computer (and remembers a choice).
     view3d.onQualityChange = renderViewTools;
-    view3d.onPickBuilding = (b) => { pickedId = b?.id ?? null; pickedLast = b; renderBuildingCard(); };
+    view3d.onPickBuilding = (b) => { pickedId = b?.id ?? null; pickedLast = b; renderBuildingCard(true); };
     renderViewTools();
   }
 
-  /** The speaker (sound on or muted) and the signal bars (picture quality: one, two or three filled). */
+  /**
+   * The 2D map (on) or the 3D view. The 3D view stops altogether while the map shows (a phone's battery),
+   * and starts again, from the match as it is, when it's picked again.
+   */
+  async function setFlat(on) {
+    flat = on;
+    setPref('cockpitView', on ? '2d' : '3d');
+    $('bb-2d').hidden = !on;
+    $('bb-3d').hidden = on;
+    if (on) {
+      stop3d?.();
+      view3d = audio = stop3d = null;
+      pickedId = null;
+      renderBuildingCard();
+      if (!view2d) {
+        view2d = mount2d($('bb-2d'));
+        scope.cleanup(view2d.dispose);
+      }
+      if (mapData) view2d.setMap(mapData);
+      if (lastState) view2d.setState(lastState);
+      if (status?.slot >= 0) view2d.setVision(status.slot);
+      setMsg(summary?.status === 'Waiting' ? $('bb-3d-msg-text').textContent : '');
+    } else if (!view3d) await start3d();
+    homed = false;
+    goHome();
+    renderViewTools();
+  }
+
+  /** The 2D | 3D button, the speaker (sound on or muted) and the signal bars (picture quality: one, two or three filled). */
   function renderViewTools() {
-    const q = $('bb-quality'), snd = $('bb-sound');
+    const q = $('bb-quality'), snd = $('bb-sound'), dim = $('bb-dim');
+    dim.textContent = flat ? '3D' : '2D';
+    dim.title = flat ? 'Show the 3D view' : 'Show the 2D map (easier on a phone)';
+    dim.setAttribute('aria-label', dim.title);
+    root.querySelectorAll('[data-dim]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.dim === '2d') === flat)));
+    q.hidden = snd.hidden = flat;
     if (view3d) {
       const label = `Picture quality: ${view3d.qualityName}. Click to change.`;
       q.setAttribute('aria-label', label);
@@ -376,30 +501,47 @@ export function mountCockpit(main, matchId) {
     if (status) patchHtml($('bb-hud'), hudHtml({ state: lastState, summary, status, history }));
   }
 
-  function renderBuildingCard() {
+  /** The building you clicked: a card over the view, or on a phone a sheet (opened: it was just tapped). */
+  function renderBuildingCard(opened = false) {
     const box = $('bb-bcard');
     const live = pickedId == null ? null : lastState?.buildings?.find((x) => x.id === pickedId);
     const b = live ?? (pickedId == null ? null : pickedLast);
-    if (!b) { box.hidden = true; return; }
+    const phone = tabs.phone();
+    if (!b || phone) {
+      box.hidden = true;
+      if (!b && tabs.sheets.id === 'building') tabs.sheets.close();
+      if (!b || !phone) return;
+    }
     if (live) pickedLast = live;
-    box.hidden = false;
-    setHtml(box, buildingCardHtml(b, {
+    const card = buildingCardHtml(b, {
       live: !!live,
       mine: b.owner === status?.slot,
       ownerName: playerNames(summary, lastState).get(b.owner),
       rules: RULES,
-    }));
+    });
+    if (phone) {
+      const body = `<div class="bb-bsheet hud-dark">${card.__html}</div>`;
+      if (opened) tabs.sheets.panel(buildingName(b.type, b.owner), body, 'building'); else tabs.sheets.refresh('building', body);
+      return;
+    }
+    box.hidden = false;
+    setHtml(box, card);
   }
 
   /** Your base from above: your HQ (any of them), else where you started. */
   function goHome() {
-    if (!view3d?.ready) return;
+    const v = shown();
+    if (!v?.ready) return;
     const slot = status?.slot;
     const hq = (lastState?.buildings || []).find((b) => b.owner === slot && b.type === 'CommandCenter')
       ?? mapData?.startPositions?.[slot];
     if (!hq) return;
     homed = true;
-    view3d.lookAtTile(hq.x, hq.y, HOME_VIEW);
+    // In 2D on a phone, the base sits in the middle of the map that the stat line and rule line leave clear.
+    const cover = (el) => (el && !el.hidden && el.offsetParent ? el.getBoundingClientRect() : null);
+    const box = $('bb-2d').getBoundingClientRect();
+    const sl = cover($('bb-sl')), rl = cover($('bb-rl'));
+    v.lookAtTile(hq.x, hq.y, { ...HOME_VIEW, inset: { top: sl ? sl.bottom - box.top : 0, bottom: rl ? box.bottom - rl.top : 0 } });
   }
 
   function highlight() {
@@ -427,7 +569,9 @@ export function mountCockpit(main, matchId) {
     else if (b.id === 'bb-start-now') startNow(b);
     else if ('bclose' in b.dataset) { pickedId = null; renderBuildingCard(); }
     else if ('bzoom' in b.dataset && pickedLast) view3d?.lookAtTile(pickedLast.x, pickedLast.y, { dist: 5 });
-    else if (b.dataset.zoom) view3d?.zoomStep(b.dataset.zoom);
+    else if (b.dataset.zoom) shown()?.zoomStep(b.dataset.zoom);
+    else if (b.id === 'bb-dim') setFlat(!flat);
+    else if (b.dataset.dim) { if ((b.dataset.dim === '2d') !== flat) setFlat(!flat); }
     else if (b.id === 'bb-quality' && view3d) {
       view3d.cycleQuality();
       renderViewTools();
@@ -444,18 +588,19 @@ export function mountCockpit(main, matchId) {
   // + and - zoom from anywhere on the page, a step at a time, except while typing a number or picking from
   // a list. (With the 3D view focused, the view's own keys do it, smoothly while held.)
   scope.on(document, 'keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || !view3d) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || !shown()) return;
     if (e.target.closest?.('input, select, textarea, [contenteditable]')) return;
     if (e.key === 'Escape' && pickedId != null && !e.target.closest?.('.bb-editor')) { pickedId = null; renderBuildingCard(); return; }
     if ((e.key === 'h' || e.key === 'H' || e.key === 'Home') && !e.target.closest?.('.map3d')) { e.preventDefault(); goHome(); return; }
-    const dir = view3d.zoomDir(e.key);
+    const dir = view3d ? view3d.zoomDir(e.key) : { '+': 'in', '=': 'in', '-': 'out', _: 'out' }[e.key];
     if (!dir || e.target.closest?.('.map3d')) return;
     e.preventDefault();
-    view3d.zoomStep(dir);
+    shown().zoomStep(dir);
   });
 
   (async () => {
-    await start3d();
+    if (flat) await setFlat(true); else await start3d();
+    renderViewTools();
     await pollSummary();
     await pollStatus();
   })();

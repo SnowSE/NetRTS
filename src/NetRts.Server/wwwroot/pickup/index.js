@@ -11,7 +11,8 @@
 import { api, esc, mountScope, setTitle } from '../util.js';
 import { load, save } from '../storage.js';
 import { takePage } from './page.js';
-import { createSheets } from './sheets.js';
+import { icon } from './cards.js';
+import { createSheets } from '../sheets.js';
 import { createDeck, dragToReorder, mouseScroll } from './deck.js';
 import { mountPlaying } from './playing.js';
 import { overHTML } from './over.js';
@@ -38,7 +39,7 @@ export function mountPickup(main) {
       <div class="p" id="pk-screen"><p class="pk-loading">Getting you in line…</p></div>
       <div class="sheet-wrap" id="pk-sheet" hidden></div>
       <div class="ov" id="pk-ov" hidden></div>
-      <div class="toast" id="pk-toast" role="status" hidden></div>
+      <div class="toast sheet-toast" id="pk-toast" role="status" hidden></div>
     </div>`;
   const root = main.querySelector('#pk');
   const $ = (id) => root.querySelector(`#${id}`);
@@ -55,7 +56,7 @@ export function mountPickup(main) {
   let liveEdit = false;   // changing the plan while the match plays (Change my plan)
   let liveStep = -1;      // the step the deck last showed as "now"
 
-  const sheets = createSheets($('pk-sheet'), $('pk-toast'), scope);
+  const sheets = createSheets($('pk-sheet'), $('pk-toast'), scope, { icon });
   const deck = createDeck({
     plan: () => plan,
     replace: (p) => { plan = p; changed(); },

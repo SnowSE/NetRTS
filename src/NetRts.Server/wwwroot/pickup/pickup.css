@@ -122,38 +122,10 @@ main.pk-main { max-width: none; padding: 0; }
 .p-cards .tile.wide .tl-main { flex: 1; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 6px 0; cursor: pointer; }
 .p-cards .tile b { font: 600 18px var(--pk-mono); color: inherit; margin-left: 4px; }
 
-/* ---------- bottom sheets and the toast ---------- */
-.pk .sheet-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(5, 10, 20, .5); display: flex; align-items: flex-end; justify-content: center; }
-.pk .sheet { width: 100%; max-width: 560px; max-height: 78%; overflow: auto; background: var(--sheet); color: var(--pk-ink); font-family: var(--pk-font);
-  border-radius: 18px 18px 0 0; padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
-.pk .grab { width: 40px; height: 5px; border-radius: 9px; background: var(--pk-line); margin: 2px auto 10px; }
-.pk .sh-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
-.pk .sh-h b { font-size: 16px; }
-.pk .sh-h .x { border: 0; background: none; color: var(--sub); font-size: 18px; width: 36px; height: 36px; cursor: pointer; }
-.pk .opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; border: 0; border-top: 1px solid var(--pk-line); background: none;
-  color: var(--pk-ink); font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
-.pk .opt[disabled] { opacity: .42; cursor: not-allowed; }
-.pk .opt.danger { color: var(--danger); }
-.pk .opt .o-t { flex: 1; min-width: 0; }
-.pk .opt .o-t b { display: block; font-weight: 600; font-size: 15px; }
-.pk .opt .o-t small { display: block; color: var(--sub); font-size: 13px; margin-top: 2px; }
-.pk .opt .o-c { font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pk .opt .o-on { color: var(--hl); font-weight: 700; }
-.pk .opt .o-ic { color: var(--hl); display: grid; }
-.pk .num-row { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 10px 0 14px; }
-.pk .nb { width: 56px; height: 56px; border-radius: 50%; border: 1.5px solid var(--pk-line); background: none; color: var(--pk-ink); font-size: 26px; cursor: pointer; }
-.pk .nv { font-size: 52px; font-weight: 700; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
-.pk .quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 14px; }
-.pk .quick button { min-width: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--pk-line); background: none; color: var(--pk-ink); font: inherit; cursor: pointer; }
-.pk .quick button.on { background: var(--hl); color: var(--hl-ink); border-color: var(--hl); }
-.pk .chk { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--pk-line); border-radius: 12px; margin-bottom: 14px; cursor: pointer; }
-.pk .chk input { width: 22px; height: 22px; accent-color: var(--hl); margin: 1px 0 0; flex: none; }
-.pk .chk b { display: block; font-size: 15px; }
-.pk .chk small { display: block; color: var(--sub); font-size: 13px; margin-top: 2px; line-height: 1.35; }
-.pk .num-done, .pk .big-btn { display: block; width: 100%; padding: 14px; border: 0; border-radius: 8px; background: var(--hl); color: var(--hl-ink); font: 700 16px var(--pk-font); cursor: pointer; text-align: center; text-decoration: none; }
+/* ---------- the bottom sheets (../sheets.js, styled in styles.css) in the pick-up colors, and the big button ---------- */
+.pk .sheet-wrap { --sh-bg: var(--sheet); --sh-ink: var(--pk-ink); --sh-sub: var(--sub); --sh-line: var(--pk-line); --sh-hl: var(--hl); --sh-hl-ink: var(--hl-ink); --sh-font: var(--pk-font); }
+.pk .big-btn { display: block; width: 100%; padding: 14px; border: 0; border-radius: 8px; background: var(--hl); color: var(--hl-ink); font: 700 16px var(--pk-font); cursor: pointer; text-align: center; text-decoration: none; }
 .pk .big-btn[disabled] { opacity: .6; }
-.pk .toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 70; background: #0b0f15; color: #fff; max-width: calc(100% - 32px);
-  padding: 10px 16px; border-radius: 99px; font: 500 13px var(--pk-font); box-shadow: 0 8px 24px rgba(0,0,0,.3); text-align: center; }
 
 /* ---------- now playing and match over: over the whole page ---------- */
 .pk .ov { position: fixed; inset: 0; z-index: 50; background: var(--paper); color: var(--pk-ink); font-family: var(--pk-font); display: flex; flex-direction: column;

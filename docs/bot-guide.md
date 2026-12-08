@@ -574,7 +574,7 @@ move, for players ready to go further than blocks can.
 | `POST /api/v1/blocks/matches/{id}/join` | Takes a seat in a waiting practice or hosted match with a program. League matches don't take Block Bots (`409 LEAGUE_MATCH`). |
 | `PUT /api/v1/blocks/matches/{id}/program` | Swaps in a new version; it plays from the next tick. |
 | `PUT /api/v1/blocks/matches/{id}/switches` | Flips a switch (`{ "name": "Attack!", "on": true }`). |
-| `GET /api/v1/blocks/matches/{id}/status` | Each rule's state (`firing`, `waiting`, `idle`, `off`) and why, the versions so far, the switches. |
+| `GET /api/v1/blocks/matches/{id}/status` | Each rule's state (`firing`, `waiting`, `idle`, `off`) and why, how many ticks it has fired so far (`firedTicks`: kept when a new version only moves the rule, back to 0 when you edit it), the versions so far, the switches. |
 | `GET /api/v1/blocks/matches` | Your Block Bots in matches still in memory. |
 
 All but `vocabulary` and `validate` take your API key like any other bot call. Every call that returns a

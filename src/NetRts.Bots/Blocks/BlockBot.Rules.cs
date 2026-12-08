@@ -1,4 +1,3 @@
-using System.Text.Json;
 using NetRts.Protocol;
 
 namespace NetRts.Bots.Blocks;
@@ -13,14 +12,14 @@ public sealed partial class BlockBot
     {
         private int Tick => view.State.Tick;
 
-        public RuleStatus RunRule(int index, BlockRuleDto rule)
+        public RuleStatus RunRule(int index, BlockRuleDto rule, string ruleKey)
         {
             if (!rule.Enabled)
             {
                 return new RuleStatus(index, "off", _ => "This rule is turned off.");
             }
 
-            var key = rule.Once || rule.EverySeconds is not null ? JsonSerializer.Serialize(new { rule.When, rule.Do }) : null;
+            var key = rule.Once || rule.EverySeconds is not null ? ruleKey : null;
             if (key is not null && bot._lastRun.TryGetValue(key, out var ran))
             {
                 if (rule.Once)

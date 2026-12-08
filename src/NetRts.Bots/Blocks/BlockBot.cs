@@ -1,3 +1,4 @@
+using System.Text.Json;
 using NetRts.Protocol;
 
 namespace NetRts.Bots.Blocks;
@@ -32,7 +33,9 @@ public sealed partial class BlockBot : IBotStrategy
     private readonly List<BlockVersionDto> _versions = [];
     private readonly Dictionary<string, bool> _switches = new(StringComparer.OrdinalIgnoreCase);
     private BlockProgramDto _program;
+    private IReadOnlyList<string> _keys;
     private IReadOnlyList<RuleStatus> _ruleStatus = [];
+    private IReadOnlyList<string> _ruleStatusKeys = [];
     private BlockStatsDto _stats = new();
     private int _tick;
     private string? _error;
@@ -44,15 +47,17 @@ public sealed partial class BlockBot : IBotStrategy
     private int _scoutCursor;
     private (int X, int Y)? _exploreGoal;
 
-    // What was hurt lately (the underAttack check), and when each rule last ran (Once, EverySeconds), by the
-    // rule's text: an edited rule starts over, a moved one doesn't.
+    // What was hurt lately (the underAttack check), when each rule last ran (Once, EverySeconds) and how many
+    // ticks it has fired, by the rule's text (RuleKey): an edited rule starts over, a moved one doesn't.
     private readonly AttackWatch _attacks = new();
     private readonly Dictionary<string, int> _lastRun = [];
+    private readonly Dictionary<string, int> _fired = [];
 
     public BlockBot(string name, BlockProgramDto program)
     {
         Name = name;
         _program = program;
+        _keys = RuleKeys(program);
         _versions.Add(new BlockVersionDto(1, 0, program.Name));
         foreach (var s in program.Switches)
         {
@@ -79,6 +84,7 @@ public sealed partial class BlockBot : IBotStrategy
         lock (_lock)
         {
             _program = program;
+            _keys = RuleKeys(program);
             var kept = program.Switches.ToDictionary(s => s, s => _switches.GetValueOrDefault(s), StringComparer.OrdinalIgnoreCase);
             _switches.Clear();
             foreach (var (k, v) in kept)
@@ -123,7 +129,7 @@ public sealed partial class BlockBot : IBotStrategy
                 Program = _program,
                 Versions = [.. _versions],
                 Switches = new Dictionary<string, bool>(_switches),
-                Rules = _ruleStatus.Select(r => r.Render(words ?? BlockWords.Snow)).ToList(),
+                Rules = _ruleStatus.Select(r => r.Render(words ?? BlockWords.Snow, _fired.GetValueOrDefault(_ruleStatusKeys[r.Index]))).ToList(),
                 Stats = _stats,
                 Error = _error,
             };
@@ -134,10 +140,12 @@ public sealed partial class BlockBot : IBotStrategy
     {
         ArgumentNullException.ThrowIfNull(context);
         BlockProgramDto program;
+        IReadOnlyList<string> keys;
         Dictionary<string, bool> switches;
         lock (_lock)
         {
             program = _program;
+            keys = _keys;
             switches = new Dictionary<string, bool>(_switches, StringComparer.OrdinalIgnoreCase);
         }
 
@@ -162,7 +170,7 @@ public sealed partial class BlockBot : IBotStrategy
         {
             for (var i = 0; i < program.Rules.Count; i++)
             {
-                statuses.Add(runner.RunRule(i, program.Rules[i]));
+                statuses.Add(runner.RunRule(i, program.Rules[i], keys[i]));
             }
 
             turn.FinishAbandonedSites();
@@ -179,6 +187,15 @@ public sealed partial class BlockBot : IBotStrategy
         {
             _tick = view.State.Tick;
             _ruleStatus = statuses;
+            _ruleStatusKeys = keys;
+            foreach (var status in statuses)
+            {
+                if (status.State == "firing")
+                {
+                    _fired[keys[status.Index]] = _fired.GetValueOrDefault(keys[status.Index]) + 1;
+                }
+            }
+
             _error = error;
             _stats = new BlockStatsDto
             {
@@ -192,6 +209,14 @@ public sealed partial class BlockBot : IBotStrategy
 
         return turn.Commands;
     }
+
+    /// <summary>
+    /// A rule's identity across program versions: what it checks and does. The same rule moved to another place
+    /// keeps its key (and its Once / EverySeconds memory and fired count); an edited one gets a new key.
+    /// </summary>
+    private static string RuleKey(BlockRuleDto rule) => JsonSerializer.Serialize(new { rule.When, rule.Do });
+
+    private static string[] RuleKeys(BlockProgramDto program) => [.. program.Rules.Select(RuleKey)];
 
     /// <summary>
     /// A sentence waiting for its words: what a rule did is worked out on the tick, but said in whichever theme
@@ -208,7 +233,7 @@ public sealed partial class BlockBot : IBotStrategy
 
     private sealed record RuleStatus(int Index, string State, Phrase Why, IReadOnlyList<int>? UnitIds = null, int? Progress = null)
     {
-        public BlockRuleStatusDto Render(BlockWords words) =>
-            new() { Index = Index, State = State, Why = Why(words), UnitIds = UnitIds ?? [], Progress = Progress };
+        public BlockRuleStatusDto Render(BlockWords words, int firedTicks) =>
+            new() { Index = Index, State = State, Why = Why(words), UnitIds = UnitIds ?? [], Progress = Progress, FiredTicks = firedTicks };
     }
 }

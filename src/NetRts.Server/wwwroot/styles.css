@@ -1848,3 +1848,43 @@ a.owner:hover { text-decoration: underline; }
 .sp-bot ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
 .sp-bot p { margin: 0; }
 .sp-bot code { overflow-wrap: anywhere; }
+
+/* ---------- bottom sheets and their toast (sheets.js): the Pick-up Game and Block Bot on a phone ----------
+   Colored by --sh-*: a page sets its own (pickup.css does); otherwise the site's. */
+.sheet-wrap {
+  --sh-bg: var(--panel); --sh-ink: var(--ink); --sh-sub: var(--muted); --sh-line: var(--line); --sh-hl: #d4661b; --sh-hl-ink: #fff; --sh-font: inherit;
+  position: fixed; inset: 0; z-index: 60; background: rgba(5, 10, 20, .5); display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet-wrap[hidden] { display: none; }
+.sheet-wrap .sheet { width: 100%; max-width: 560px; max-height: 78%; overflow: auto; overscroll-behavior: contain; background: var(--sh-bg); color: var(--sh-ink); font-family: var(--sh-font);
+  border-radius: 18px 18px 0 0; padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); box-sizing: border-box; }
+.sheet-wrap .grab { width: 40px; height: 5px; border-radius: 9px; background: var(--sh-line); margin: 2px auto 10px; }
+.sheet-wrap .sh-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.sheet-wrap .sh-h b { font-size: 16px; }
+.sheet-wrap .sh-h .x { border: 0; background: none; color: var(--sh-sub); font-size: 18px; width: 36px; height: 36px; cursor: pointer; }
+.sheet-wrap .opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 4px; border: 0; border-top: 1px solid var(--sh-line); background: none;
+  color: var(--sh-ink); font: inherit; text-align: left; cursor: pointer; min-height: 52px; }
+.sheet-wrap .opt[disabled] { opacity: .42; cursor: not-allowed; }
+.sheet-wrap .opt.danger { color: var(--danger); }
+.sheet-wrap .opt .o-t { flex: 1; min-width: 0; }
+.sheet-wrap .opt .o-t b { display: block; font-weight: 600; font-size: 15px; }
+.sheet-wrap .opt .o-t small { display: block; color: var(--sh-sub); font-size: 13px; margin-top: 2px; }
+.sheet-wrap .opt .o-c { font-size: 13px; color: var(--sh-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sheet-wrap .opt .o-on { color: var(--sh-hl); font-weight: 700; }
+.sheet-wrap .opt .o-ic { color: var(--sh-hl); display: grid; }
+.sheet-wrap .o-h { margin: 14px 4px 4px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--sh-sub); }
+.sheet-wrap .o-h + .opt { border-top: 0; }
+.sheet-wrap .num-row { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 10px 0 14px; }
+.sheet-wrap .nb { width: 56px; height: 56px; border-radius: 50%; border: 1.5px solid var(--sh-line); background: none; color: var(--sh-ink); font-size: 26px; cursor: pointer; }
+.sheet-wrap .nv { font-size: 52px; font-weight: 700; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.sheet-wrap .quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 14px; }
+.sheet-wrap .quick button { min-width: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--sh-line); background: none; color: var(--sh-ink); font: inherit; cursor: pointer; }
+.sheet-wrap .quick button.on { background: var(--sh-hl); color: var(--sh-hl-ink); border-color: var(--sh-hl); }
+.sheet-wrap .chk { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--sh-line); border-radius: 12px; margin-bottom: 14px; cursor: pointer; }
+.sheet-wrap .chk input { width: 22px; height: 22px; accent-color: var(--sh-hl); margin: 1px 0 0; flex: none; }
+.sheet-wrap .chk b { display: block; font-size: 15px; }
+.sheet-wrap .chk small { display: block; color: var(--sh-sub); font-size: 13px; margin-top: 2px; line-height: 1.35; }
+.sheet-wrap .num-done { display: block; width: 100%; padding: 14px; border: 0; border-radius: 8px; background: var(--sh-hl); color: var(--sh-hl-ink); font: 700 16px var(--sh-font); cursor: pointer; text-align: center; }
+.sheet-toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 70; background: #0b0f15; color: #fff; max-width: calc(100% - 32px);
+  padding: 10px 16px; border-radius: 99px; font-size: 13px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,.3); text-align: center; }
+.sheet-toast[hidden] { display: none; }

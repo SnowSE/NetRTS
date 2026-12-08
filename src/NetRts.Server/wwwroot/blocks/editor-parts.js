@@ -197,6 +197,13 @@ export function ruleTools(ed, i, off) {
     <button type="button" class="bb-icon" data-act="rule-del" data-i="${i}" data-k="del|${i}" aria-label="Delete rule ${i + 1}" ${waitAttr(ed)}>×</button>`;
 }
 
+/** Undo and redo (EditorCore keeps the history; Ctrl+Z, Ctrl+Shift+Z): over the rules, in every style. */
+export const undoRedoHtml = (ed) => html`
+  <div class="bb-pill" role="group" aria-label="Undo and redo">
+    <button type="button" class="bb-pill-opt icon" data-act="undo" data-k="undo" aria-label="Undo" title="Undo (Ctrl+Z)" ${ed.canUndo ? '' : 'disabled'}>${raw(ICON.undo)}</button>
+    <button type="button" class="bb-pill-opt icon" data-act="redo" data-k="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" ${ed.canRedo ? '' : 'disabled'}>${raw(ICON.redo)}</button>
+  </div>`;
+
 /**
  * The controls that float over the top of the rules, in both styles: undo and redo (EditorCore keeps the
  * history; Ctrl+Z, Ctrl+Shift+Z) on the left; on the right how the rules look: the style (editors.js passes
@@ -204,10 +211,7 @@ export function ruleTools(ed, i, off) {
  */
 export const canvasControlsHtml = (ed) => html`
   <div class="bb-float-row">
-    <div class="bb-pill" role="group" aria-label="Undo and redo">
-      <button type="button" class="bb-pill-opt icon" data-act="undo" data-k="undo" aria-label="Undo" title="Undo (Ctrl+Z)" ${ed.canUndo ? '' : 'disabled'}>${raw(ICON.undo)}</button>
-      <button type="button" class="bb-pill-opt icon" data-act="redo" data-k="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" ${ed.canRedo ? '' : 'disabled'}>${raw(ICON.redo)}</button>
-    </div>
+    ${undoRedoHtml(ed)}
     <div class="bb-pill" role="group" aria-label="How your rules look">
       ${ed.styleToggle?.() ?? ''}
       <span class="bb-pill-sep" aria-hidden="true"></span>
@@ -267,8 +271,9 @@ function counterNote() {
     ${c.title ? html`<span class="muted">${c.title} only</span>` : ''}</p>`;
 }
 
-/** The note under the rules on how they run. */
-export const howRulesRun = () => html`<p class="small muted">Rules are checked top to bottom, every tick. Higher rules get first pick of ${ORE} and fighters.
-  ${HAS_FARMS() ? html`Three things happen on their own: idle workers dig ${ORE} (from your ${bWord('Farm')}s too), half-built buildings get finished, and dug-out ${bWord('Farm')}s get replanted.`
-    : html`Two things happen on their own: idle workers dig ${ORE}, and half-built buildings get finished.`}</p>`;
+/** How rules run, in words: the note under the rules, and the phone's ⋯ menu. */
+export const howRulesText = () => `Rules are checked top to bottom, every tick. Higher rules get first pick of ${ORE} and fighters. ${HAS_FARMS()
+  ? `Three things happen on their own: idle workers dig ${ORE} (from your ${bWord('Farm')}s too), half-built buildings get finished, and dug-out ${bWord('Farm')}s get replanted.`
+  : `Two things happen on their own: idle workers dig ${ORE}, and half-built buildings get finished.`}`;
+export const howRulesRun = () => html`<p class="small muted">${howRulesText()}</p>`;
 
