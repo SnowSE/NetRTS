@@ -44,6 +44,12 @@ public sealed class NetRtsOptions
     /// <summary><see cref="TimeZone"/>, or UTC if it isn't a known zone.</summary>
     public TimeZoneInfo Zone => TimeZoneInfo.TryFindSystemTimeZoneById(TimeZone, out var zone) ? zone : TimeZoneInfo.Utc;
 
+    /// <summary>
+    /// Whether the page names its scripts and stylesheets under /v/{version}/, where browsers may keep them
+    /// for good (<see cref="VersionedAssets"/>). Unset: everywhere but in Development.
+    /// </summary>
+    public bool? VersionedAssets { get; set; }
+
     public int DefaultTickIntervalMs { get; set; } = 1000;
     public int MinTickIntervalMs { get; set; } = 100;
     public int MaxTickIntervalMs { get; set; } = 10_000;

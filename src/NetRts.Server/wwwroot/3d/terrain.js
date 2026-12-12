@@ -5,14 +5,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, noise2, hash2, rng, smoothstep, clamp, lerp } from './noise.js';
 import { GroundMarks } from './groundmarks.js';
-import { buildGrass } from './grass.js';
+import { Grass, meadowAt } from './grass.js';
 import { landmarkSites, siteHeight, buildLandmarks } from './landmarks.js';
+import { fieldCasterDepth } from './atmosphere.js';
 
 const MARGIN = 44;          // tiles of scenery beyond each edge of the map
 
 const C = (hex) => new THREE.Color(hex);
 const PAL = {
-  grassA: C('#5f8636'), grassB: C('#86a04a'), dry: C('#a59a5c'), sage: C('#7d9268'),
+  grassA: C('#5f8636'), grassB: C('#86a04a'), meadow: C('#4d7a2b'), dry: C('#a59a5c'), sage: C('#7d9268'),
   dirt: C('#7f6547'), path: C('#9a8462'),
   strata: [C('#b8946a'), C('#9a7656'), C('#c8a77f'), C('#866d57'), C('#a9825c')],
   rockDark: C('#5e5248'), scrub: C('#6e7d45'), peak: C('#8d8a84'),
@@ -55,8 +56,8 @@ export class Terrain {
     if (landmarks) this.sites = landmarkSites(this.W, this.H, (x, z) => this.heightAt(x, z));
     this.buildGround();
     this.buildScenery();
-    this.grass = buildGrass(this);
-    this.group.add(this.grass);
+    this.grass = new Grass(this);
+    this.group.add(this.grass.group);
   }
 
   isRock(tx, ty) {
@@ -107,6 +108,23 @@ export class Terrain {
       }
     }
     return h;
+  }
+
+  /**
+   * Ground height off a grid that fills in as it's asked about: points a quarter tile apart, mixed between.
+   * The frame asks this for every unit; heightAt's layers of noise, for thousands of them, cost more than
+   * drawing them. Off the grid (out in the mountains) it's heightAt.
+   */
+  groundAt(x, z) {
+    const g = this.grid ??= { n: (this.W + 8) * 4 + 1, nz: (this.H + 8) * 4 + 1, h: new Float32Array(((this.W + 8) * 4 + 1) * ((this.H + 8) * 4 + 1)).fill(NaN) };
+    const fx = (x + 4) * 4, fz = (z + 4) * 4, i = Math.floor(fx), j = Math.floor(fz);
+    if (i < 0 || j < 0 || i >= g.n - 1 || j >= g.nz - 1) return this.heightAt(x, z);
+    const k = j * g.n + i, h = g.h;
+    if (h[k] !== h[k] || h[k + 1] !== h[k + 1] || h[k + g.n] !== h[k + g.n] || h[k + g.n + 1] !== h[k + g.n + 1]) {
+      for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) h[k + dj * g.n + di] = this.heightAt((i + di) / 4 - 4, (j + dj) / 4 - 4);
+    }
+    const tx = fx - i, tz = fz - j;
+    return (h[k] * (1 - tx) + h[k + 1] * tx) * (1 - tz) + (h[k + g.n] * (1 - tx) + h[k + g.n + 1] * tx) * tz;
   }
 
   /** Grid coordinates: dense over the map, stretching out into the mountains. */
@@ -165,6 +183,8 @@ export class Terrain {
       // Valley floor: grass with dry patches and a little dirt.
       const patch = fbm(x * 0.13, z * 0.13, s + 31);
       tmp.copy(PAL.grassA).lerp(PAL.grassB, smoothstep(0.35, 0.7, patch));
+      // Deeper green under the meadows, so the blades growing there (grass.js) stand in grass, not on a lawn.
+      tmp.lerp(PAL.meadow, smoothstep(0.3, 0.6, meadowAt(x, z, s)) * 0.45);
       tmp.lerp(PAL.dry, smoothstep(0.62, 0.85, fbm(x * 0.06 + 40, z * 0.06, s + 41)) * 0.7);
       tmp.lerp(PAL.sage, smoothstep(0.55, 0.8, noise2(x * 0.5, z * 0.5, s + 7)) * 0.35);
       // Dirt gathers at the foot of the cliffs.
@@ -248,8 +268,9 @@ export class Terrain {
               float n = vnoise(p * 6.0) - 0.5;
               float worn = smoothstep(0.12, 0.6, mk.r + n * 0.25);
               diffuseColor.rgb = mix(diffuseColor.rgb, uPathCol * (0.88 + fine * 0.22), worn * 0.85);
-              float burnt = smoothstep(0.08, 0.7, mk.g + n * 0.3);
-              diffuseColor.rgb = mix(diffuseColor.rgb, uBurnCol, burnt * 0.9);
+              // Charred, not painted black: the ground still shows through, and the edge is a soft one.
+              float burnt = smoothstep(0.05, 0.95, mk.g + n * 0.2);
+              diffuseColor.rgb = mix(diffuseColor.rgb, uBurnCol, burnt * 0.6);
             }
             // Cloud shadows drifting across the valley.
             vec2 wind = vec2(uTime * 0.35, uTime * 0.2);
@@ -318,6 +339,9 @@ export class Terrain {
       this.group.add(group);
       this.landmarkTags = tags;
     }
+    // Only what stands on the field shades it (fieldCasterDepth).
+    const depth = fieldCasterDepth(W, H);
+    this.group.traverse((o) => { if (o.isMesh && o.castShadow) o.customDepthMaterial = depth; });
   }
 
   /** Whether (x, z) is on a landmark's ground (or across the "S"), where the forest keeps clear. */
@@ -353,6 +377,7 @@ export class Terrain {
       o.geometry?.dispose();
       if (o.material) [].concat(o.material).forEach((m) => { m.map?.dispose(); m.dispose(); });
     });
+    this.grass.dispose();
     this.visTex?.dispose();
     this.marks.dispose();
   }

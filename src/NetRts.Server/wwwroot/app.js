@@ -1,15 +1,9 @@
 // Spectator UI: hash router + home view.
-import { api, html, raw, setHtml, botAndOwner, verifiedBadge, fmt, esc, matchRow, botLabel, SKILL_TITLE } from './util.js';
-import { GAME, SNOW, say, nickname, CATEGORIES, ORE, plainBuildingName } from './lore.js';
-import { mountSpectate } from './spectate.js';
-import { mountAccount } from './account.js';
-import { mountLeague } from './league.js';
-import { mountRecaps, showLatestRecap } from './recaps.js';
-import { mountAchievements, mountBot } from './achievements.js';
-import { mountTrophyRoom, mountPerson } from './people.js';
-import { mountHistory } from './history.js';
-import { mountColab } from './colab.js';
-import { mountApiDocs } from './apidocs.js';
+// Every other page's code is fetched when its route first opens (mountLazy), so a visitor parses only
+// the page they came for.
+import { api, html, raw, setHtml, botAndOwner, verifiedBadge, fmt, esc, matchRow, matchup, lineup, mountScope, botLabel, SKILL_TITLE } from './util.js';
+import { GAME, SNOW, say, nickname, CATEGORIES, plainBuildingName } from './lore.js';
+import { showLatestRecap } from './recaps.js';
 import { rulesField, fillRules, chosenRules, ruleSets, rolloutLine, springIsDefault } from './rulesets.js';
 
 const main = document.getElementById('main');
@@ -44,23 +38,23 @@ function route() {
   if (m) {
     teardown = mountMatch(main, m[1]);
   } else if (account) {
-    teardown = mountAccount(main, showAccountLink);
+    teardown = mountLazy(() => import('./account.js'), (m) => m.mountAccount(main, showAccountLink));
   } else if (recaps) {
-    teardown = mountRecaps(main, recaps[1]);
+    teardown = mountLazy(() => import('./recaps.js'), (m) => m.mountRecaps(main, recaps[1]));
   } else if (achievements) {
-    teardown = mountAchievements(main);
+    teardown = mountLazy(() => import('./achievements.js'), (m) => m.mountAchievements(main));
   } else if (bot) {
-    teardown = mountBot(main, bot[1]);
+    teardown = mountLazy(() => import('./achievements.js'), (m) => m.mountBot(main, bot[1]));
   } else if (trophyRoom) {
-    teardown = mountTrophyRoom(main);
+    teardown = mountLazy(() => import('./people.js'), (m) => m.mountTrophyRoom(main));
   } else if (person) {
-    teardown = mountPerson(main, person[1]);
+    teardown = mountLazy(() => import('./people.js'), (m) => m.mountPerson(main, person[1]));
   } else if (history) {
-    teardown = mountHistory(main, new URLSearchParams(history[1] ?? ''));
+    teardown = mountLazy(() => import('./history.js'), (m) => m.mountHistory(main, new URLSearchParams(history[1] ?? '')));
   } else if (colab) {
-    teardown = mountColab(main);
+    teardown = mountLazy(() => import('./colab.js'), (m) => m.mountColab(main));
   } else if (apiDocs) {
-    teardown = mountApiDocs(main);
+    teardown = mountLazy(() => import('./apidocs.js'), (m) => m.mountApiDocs(main));
   } else if (blocks) {
     // Block Bot's code (and the rules it fetches) loads only when one of its pages opens.
     const page = blocks[1] ? { page: blocks[1], id: blocks[2] } : blocks[3] ? { page: 'import', program: blocks[4] } : null;
@@ -104,14 +98,15 @@ topbar.querySelector('nav').addEventListener('click', (e) => { if (e.target.clos
  * match the battle view.
  */
 function mountMatch(root, key) {
-  let inner = null;
-  let alive = true;
   const byId = /^[0-9a-fA-F-]{36}$/.test(key);
-  api(byId ? `/api/v1/matches/${key}` : `/api/v1/matches/named/${encodeURIComponent(key)}`)
-    .then((summary) => summary?.heats ? mountLeague(root, summary) : mountSpectate(root, key))
-    .catch(() => mountSpectate(root, key))   // the battle view explains a missing match
-    .then((teardown) => { if (alive) inner = teardown; else teardown?.(); });
-  return () => { alive = false; inner?.(); };
+  // Nearly every match is a battle: its code comes down alongside the summary that says which it is.
+  const battle = import('./spectate.js');
+  battle.catch(() => {});   // reported by mountLazy below, if it's the page that's wanted
+  return mountLazy(async () => {
+    const summary = await api(byId ? `/api/v1/matches/${key}` : `/api/v1/matches/named/${encodeURIComponent(key)}`)
+      .catch(() => null);   // the battle view explains a missing match
+    return summary?.heats ? { league: await import('./league.js'), summary } : { battle: await battle };
+  }, (m) => (m.league ? m.league.mountLeague(root, m.summary) : m.battle.mountSpectate(root, key)));
 }
 
 /**
@@ -192,6 +187,26 @@ const GRUBS = [
   { percent: 400, label: 'Gold rush · 4×' },
 ];
 
+/** The hero's first button: the busiest brawl on right now, or (nothing on) the latest one to replay. */
+const WATCH_LIVE = say('Watch a live match', 'Watch a live brawl');
+const WATCH_LATEST = say('Watch the latest match', 'Watch the latest brawl');
+/** The strip under the hero shows this many brawls; the full list is further down. */
+const STRIP_CARDS = 3;
+
+/** A brawl in the strip under the hero: what it is, who is in it, how far along. */
+function liveCard(m) {
+  const players = [...(m.players || [])].sort((a, b) => a.slot - b.slot);
+  const big = players.length > 4 || m.heats;
+  const who = big ? lineup(players).map((g) => (g.count > 1 ? `${g.label} ×${g.count}` : g.label)).join(', ') : `${m.mapWidth}×${m.mapHeight} map`;
+  const open = m.maxPlayers - players.length;
+  const where = m.heats ? `${m.heats.filter((h) => h.status === 'Active').length} of ${m.heats.length} heats live`
+    : m.status === 'Waiting' ? `${open} seat${open === 1 ? '' : 's'} open` : `tick ${fmt(m.tick)} of ${fmt(m.maxTicks)}`;
+  return html`<a class="live-card" href="#/match/${m.name || m.matchId}">
+    <span class="status ${m.status}">${m.status === 'Active' ? 'Live' : m.status}</span>
+    <span class="live-card-what"><b>${m.name || (big ? `${players.length} ${say('players', 'badgers')}` : matchup(players))}</b>
+      <span class="muted small">${where} · ${who}</span></span></a>`;
+}
+
 /** The spring rules in a sentence, for the home page notice. */
 const rulesPitch = () => `Less room in each cell, units that counter each other, farms, a ${plainBuildingName('GuardTower')} that punishes crowds and a score that counts what you own.`;
 
@@ -202,16 +217,15 @@ function mountHome(root) {
       <div>
         ${SNOW ? html`<span class="go-badgers">Snow College · Est. 1888 · Go Badgers</span>` : ''}
         <h1 class="headline">${raw(say('Bots command the armies. You watch the war.', 'Bots command the badgers. You watch the <em>brawl</em>.'))}</h1>
-        <p class="lede">${say(`NetRTS ("Net R-T-S", a Network Real-Time Strategy game) is a tick-based strategy game played entirely over a REST API.
-          Programs gather ore, raise barracks and send soldiers across the map; this page lets you
-          follow every match live, tile by tile.`, `Badger Brawl is Snow College's tick-based strategy game, played entirely over a REST API.
-          Programs send badger workers after grubs, move into the Suites at Academy Square, study Organic
-          Chemistry and Code Review in the GRSC Makerspace, and march soldiers and archers across the Sanpete
-          Valley at a rival's Noyes Building; this page lets you follow every brawl live, tile by tile.
-          It runs on NetRTS ("Net R-T-S"), a Network Real-Time Strategy engine.`)}</p>
+        <p class="lede">${say(`NetRTS ("Net R-T-S", a Network Real-Time Strategy game) is a strategy game where programs,
+          not people, give every order. Watch any match live, or send in a bot of your own: built from blocks
+          in a minute, or written in any language against the REST API.`, `Badger Brawl is Snow College's strategy game where programs, not people, give every order.
+          Watch any brawl live, or send in a badger of your own: built from blocks in a minute, or written
+          in any language against the REST API.`)}</p>
         <div class="hero-links">
-          <a class="btn ghost" href="#/api">Read the API docs</a>
-          <a class="btn ghost" href="#write-a-bot">${say('Write a bot', 'Train your badger (Get Started)')}</a>
+          <a class="btn hero-watch" id="hero-watch" href="#/history">${WATCH_LIVE}</a>
+          <a class="btn ghost" href="#/blocks">${say('Build a bot, no code', 'Build a badger, no code')}</a>
+          <a class="btn ghost" href="#/api">Use the API</a>
         </div>
       </div>
       <div>
@@ -222,9 +236,18 @@ function mountHome(root) {
             <span class="promo-label">${say('Watch the trailer', 'Watch the trailer')} <span class="muted">· 0:30</span></span>
           </button>
         </div>
-        <p class="promo-more small"><a href="https://youtu.be/sVGlA3aRt90" target="_blank" rel="noopener">Watch the longer introduction</a> <span class="muted">· 2:00, on YouTube</span></p>
+        <p class="promo-more small muted">${say(`Programs gather ore, raise barracks and send soldiers across the map, one tick at a time.`,
+          `Badger workers dig for grubs, move into the Suites at Academy Square, study Organic Chemistry and Code Review
+          in the GRSC Makerspace, and march across the Sanpete Valley at a rival's Noyes Building. It runs on NetRTS
+          ("Net R-T-S"), a Network Real-Time Strategy engine.`)}
+          <a href="https://youtu.be/sVGlA3aRt90" target="_blank" rel="noopener">Watch the longer introduction</a> · 2:00, on YouTube</p>
       </div>
     </div>
+
+    <section class="live-strip" aria-labelledby="strip-h">
+      <h2 id="strip-h"><span class="live-dot" aria-hidden="true"></span>${say('Live now', 'Brawling now')}</h2>
+      <div class="live-cards" id="live-strip"><p class="muted small">${say('Looking for matches…', 'Looking for brawls…')}</p></div>
+    </section>
 
     <section class="rules-notice" aria-labelledby="rules-h">
       <div>
@@ -322,17 +345,25 @@ Authorization: Bearer &lt;apiKey&gt;
       </div>
     </div>`);
 
-  let alive = true;
-  let timer = null;
+  const scope = mountScope();
   let cycle = 0;
   let liveIds = null;   // the matches in the live list last time, to spot ones that just finished
+  let busiest = null;   // the live brawl with the most going on, and the latest finished one: where
+  let latest = null;    // the hero's "Watch" button goes
   const $ = (id) => root.querySelector('#' + id);
+
+  function aimWatch() {
+    const a = $('hero-watch');
+    const m = busiest ?? latest;
+    a.textContent = busiest || !latest ? WATCH_LIVE : WATCH_LATEST;
+    a.href = m ? `#/match/${m.matchId}` : '#/history';
+  }
 
   // ---- exhibition form
   let bots = [];
-  fillRules($('launch-rules'), () => alive);
+  fillRules($('launch-rules'), () => scope.alive);
   ruleSets().then((sets) => {
-    if (!alive) return;
+    if (!scope.alive) return;
     $('rules-when').textContent = `${rolloutLine(sets)} ${rulesPitch()}`;
     if (springIsDefault(sets)) $('rules-kicker').textContent = 'New this spring';
   }).catch(() => {});
@@ -353,7 +384,7 @@ Authorization: Bearer &lt;apiKey&gt;
   });
 
   api('/api/v1/bots').then((list) => {
-    if (!alive) return;
+    if (!scope.alive) return;
     bots = list || [];
     for (const b of bots) counts.set(b.name, 0);
     if (counts.has('rusher')) counts.set('rusher', 1); else if (bots[0]) counts.set(bots[0].name, 1);
@@ -363,7 +394,7 @@ Authorization: Bearer &lt;apiKey&gt;
         id="count-${i}" data-bot="${esc(b.name)}" value="${counts.get(b.name)}"> ${esc(botLabel(b.name, { withName: true }))}</label>`).join('');
     showCounts();
   }).catch((e) => {
-    if (!alive) return;
+    if (!scope.alive) return;
     countsEl.innerHTML = '<p class="muted small" style="margin:0">Unavailable</p>';
     showError(`${say('Could not load house bots.', 'Could not wake the house badgers.')} ${e.message}`);
   });
@@ -402,19 +433,19 @@ Authorization: Bearer &lt;apiKey&gt;
   });
 
   // ---- lists
+  // The live list every few seconds, the results and the ladder every fifth time; nothing while the tab is hidden.
   async function refresh() {
     const jobs = [loadLive()];
     if (cycle % 5 === 0) jobs.push(loadHistory(), loadLadder());
     cycle++;
     await Promise.allSettled(jobs);
-    if (alive) timer = setTimeout(refresh, 3000);
   }
 
   async function loadLive() {
     const el = $('live');
     try {
       const all = await api('/api/v1/matches');
-      if (!alive) return;
+      if (!scope.alive) return;
       // Finished matches move to "Recent results"; keep this list to what you can watch live.
       const list = all.filter((m) => m.status !== 'Completed' && !m.parentMatchId);
       // A brawl that just finished belongs in the results and may have moved the ladder: refresh them now.
@@ -424,14 +455,25 @@ Authorization: Bearer &lt;apiKey&gt;
         loadLadder();
       }
       liveIds = ids;
+      // Heats count here: each is a battle to watch, where the league match that holds them is a scoreboard.
+      busiest = all.filter((m) => m.status === 'Active' && !m.heats)
+        .sort((a, b) => (b.players.length - a.players.length) || (b.tick - a.tick))[0] ?? null;
+      aimWatch();
       const order = { Active: 0, Waiting: 1, Completed: 2 };
       list.sort((a, b) => (order[a.status] - order[b.status]) || (Date.parse(b.createdAt) - Date.parse(a.createdAt)));
       setHtml(el, list.length
         ? html`<ul class="match-list">${list.map((m) => matchRow(m))}</ul>`
         : html`<p class="empty">${say('No matches running. Start an exhibition, or point a bot at the API.', 'The field is empty. Start a scrimmage, or point a bot at the API.')}</p>`);
       $('live-updated').textContent = `updated ${new Date().toLocaleTimeString()}`;
+      // The strip leads with the biggest brawl that is under way.
+      const strip = [...list].sort((a, b) => (order[a.status] - order[b.status]) || (b.players.length - a.players.length));
+      const more = list.length - STRIP_CARDS;
+      setHtml($('live-strip'), list.length
+        ? html`${strip.slice(0, STRIP_CARDS).map(liveCard)}${more > 0 ? html`<a class="live-more small" href="#/" data-to="live-h">+${more} more</a>` : ''}`
+        : html`<p class="muted small">${say('No match is on right now.', 'The field is empty right now.')}
+            <a href="#/" data-to="launch">${say('Start an exhibition', 'Start a scrimmage')}</a>${latest ? html` or <a href="#/match/${latest.matchId}">watch the latest replay</a>` : ''}.</p>`);
     } catch (e) {
-      if (alive) setHtml(el, html`<p class="error">Could not load live ${say('matches', 'brawls')}: ${e.message}</p>`);
+      if (scope.alive) setHtml(el, html`<p class="error">Could not load live ${say('matches', 'brawls')}: ${e.message}</p>`);
     } finally {
       el.setAttribute('aria-busy', 'false');
     }
@@ -441,13 +483,15 @@ Authorization: Bearer &lt;apiKey&gt;
     const el = $('history');
     try {
       const list = await api(`/api/v1/matches/history?limit=${HISTORY_FETCH}`);
-      if (!alive) return;
+      if (!scope.alive) return;
+      latest = list[0] ?? null;
+      aimWatch();
       setHtml(el, list.length
         ? html`<ul class="match-list">${list.map((m) => matchRow(m, { status: false }))}</ul>`
         : html`<p class="empty">${say('No finished matches yet.', "No finished brawls yet. The season hasn't started.")}</p>`);
       fitHistory();
     } catch (e) {
-      if (alive) setHtml(el, html`<p class="error">Could not load results: ${e.message}</p>`);
+      if (scope.alive) setHtml(el, html`<p class="error">Could not load results: ${e.message}</p>`);
     }
   }
 
@@ -491,7 +535,7 @@ Authorization: Bearer &lt;apiKey&gt;
     loadLadder();
   });
   const phase = currentPhase().then((key) => {
-    if (alive && !tabChosen) root.querySelector(`#cat-${key}`).checked = true;
+    if (scope.alive && !tabChosen) root.querySelector(`#cat-${key}`).checked = true;
   });
 
   let shownCategory = null;
@@ -508,7 +552,7 @@ Authorization: Bearer &lt;apiKey&gt;
     }
     try {
       const list = await api(`/api/v1/leaderboard?category=${category}`);
-      if (!alive || category !== root.querySelector('input[name="ladder-cat"]:checked')?.value) return;
+      if (!scope.alive || category !== root.querySelector('input[name="ladder-cat"]:checked')?.value) return;
       // Rank changes show once a league match has gone on this ladder since they started being kept.
       const moved = list.some((p) => p.previousRank != null);
       setHtml(el, list.length ? html`
@@ -532,14 +576,23 @@ Authorization: Bearer &lt;apiKey&gt;
             <p class="muted small">The ${info.label.toLowerCase()} leaderboard opens after the first ${info.label.toLowerCase()} match is played.</p>
           </div>`);
     } catch (e) {
-      if (alive) setHtml(el, html`<p class="error">Could not load the leaderboard: ${e.message}</p>`);
+      if (scope.alive) setHtml(el, html`<p class="error">Could not load the leaderboard: ${e.message}</p>`);
     }
   }
 
-  const stopRecap = showLatestRecap($('recap-card'));
-  refresh();
+  // The strip's links to places further down this page (a plain #anchor would be taken for a route).
+  $('live-strip').addEventListener('click', (e) => {
+    const to = e.target.closest('a[data-to]')?.dataset.to;
+    if (!to) return;
+    e.preventDefault();
+    $(to).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
-  return () => { alive = false; clearTimeout(timer); stopRecap(); fitWatch.disconnect(); };
+  showLatestRecap(scope, $('recap-card'));
+  scope.every(refresh, 3000);
+  scope.cleanup(() => fitWatch.disconnect());
+
+  return () => scope.dispose();
 }
 
 route();

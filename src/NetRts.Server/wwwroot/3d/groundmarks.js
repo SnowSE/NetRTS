@@ -30,7 +30,7 @@ export class GroundMarks {
 
   /** A unit moved from (x0, z0) to (x1, z1) this frame (world units = tiles); weight: a cart counts more than a scout. */
   walk(x0, z0, x1, z1, weight, dt) {
-    const d = Math.hypot(x1 - x0, z1 - z0);
+    const d = Math.sqrt((x1 - x0) ** 2 + (z1 - z0) ** 2);
     if (d > 2) return;                 // a jump (a replay scrub, a unit placed), not a walk
     const amount = (d * WEAR_PER_TILE + dt * WEAR_PER_SECOND_IDLE) * weight;
     if (amount > 0) this.stamp(this.wear, x1, z1, amount);
@@ -56,7 +56,7 @@ export class GroundMarks {
     this.dirty = true;
   }
 
-  /** A scorch mark of radius r (tiles) at (x, z): black in the middle, ragged at the edge. */
+  /** A scorch mark of radius r (tiles) at (x, z): darkest in the middle, thinning to nothing at a ragged edge. */
   scorch(x, z, r) {
     const R = r * RES;
     const cx = x * RES - 0.5, cz = z * RES - 0.5;
@@ -64,8 +64,8 @@ export class GroundMarks {
     for (let tz = Math.max(0, Math.floor(cz - R)); tz <= Math.min(this.h - 1, Math.ceil(cz + R)); tz++) {
       for (let tx = Math.max(0, Math.floor(cx - R)); tx <= Math.min(this.w - 1, Math.ceil(cx + R)); tx++) {
         const d = Math.hypot(tx - cx, tz - cz) / R;
-        const ragged = d + (hash2(tx, tz, seed) - 0.5) * 0.35;
-        const k = Math.min(1, Math.max(0, (1 - ragged) * 1.6));
+        const ragged = d + (hash2(tx, tz, seed) - 0.5) * 0.2;
+        const k = Math.min(1, Math.max(0, 1 - ragged * ragged));
         if (k <= 0) continue;
         const i = tz * this.w + tx;
         this.burn[i] = Math.max(this.burn[i], k);

@@ -1,5 +1,5 @@
 // The nightly recap show: last night's episode on the home page, and every episode on #/recaps.
-import { api, html, setHtml } from './util.js';
+import { api, html, setHtml, mountScope } from './util.js';
 import { GAME, say } from './lore.js';
 
 export const SHOW = say('NetRTS Nightly', 'Badger Brawl Tonight');
@@ -23,35 +23,32 @@ function listen(e) {
 const CHECK_EVERY_MS = 5 * 60 * 1000;
 
 /**
- * Calls refresh() now, every few minutes, and when the tab comes back into view, but never while a
- * video on the page is playing. Returns a function that stops it.
+ * Calls refresh() now and every few minutes for as long as the page (scope) is mounted: not while the
+ * tab is hidden (scope.every catches up when it's shown again), and never while a video on the page is
+ * playing.
  */
-function keepFresh(root, refresh) {
-  const check = () => {
-    if (document.hidden || [...root.querySelectorAll('video')].some((v) => !v.paused && !v.ended)) return;
-    refresh();
-  };
-  const timer = setInterval(check, CHECK_EVERY_MS);
-  const onVisible = () => { if (!document.hidden) check(); };
-  document.addEventListener('visibilitychange', onVisible);
-  refresh();
-  return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+function keepFresh(scope, root, refresh) {
+  scope.every(() => {
+    if ([...root.querySelectorAll('video')].some((v) => !v.paused && !v.ended)) return undefined;
+    return refresh();
+  }, CHECK_EVERY_MS);
 }
 
 /**
- * Keeps the home page's recap card showing the newest episode (hidden until there is one). Returns a
- * function that stops it.
+ * Keeps the home page's recap card showing the newest episode (hidden until there is one), for as long
+ * as the page's scope lives.
  */
-export function showLatestRecap(section) {
+export function showLatestRecap(scope, section) {
   let shown = null;
-  return keepFresh(section, async () => {
+  keepFresh(scope, section, async () => {
     let e;
     try {
-      e = await api('/api/v1/recaps/latest');
+      // The list, not /recaps/latest: before the first episode that one answers 404, an error in the console.
+      [e] = await scope.wait(api('/api/v1/recaps?limit=1'));
     } catch {
       return;
     }
-    if (!section.isConnected || (shown && shown.id === e.id && shown.title === e.title && shown.audioUrl === e.audioUrl)) return;
+    if (!e || (shown && shown.id === e.id && shown.title === e.title && shown.audioUrl === e.audioUrl)) return;
     shown = e;
     renderLatest(section, e);
   });
@@ -88,19 +85,20 @@ export function mountRecaps(root, openId) {
     <div id="episodes" aria-busy="true" aria-live="polite"><p class="empty">Loading episodes…</p></div>
   </div>`);
   const el = root.querySelector('#episodes');
+  const scope = mountScope();
   let shown = null;   // what's on the page: ids and titles, so a refresh only redraws when something changed
   let opened = false;
 
-  const stop = keepFresh(root, async () => {
+  keepFresh(scope, root, async () => {
     let list;
     try {
-      list = await api('/api/v1/recaps?limit=365');
+      list = await scope.wait(api('/api/v1/recaps?limit=365'));
     } catch (e) {
-      if (shown === null && el.isConnected) setHtml(el, html`<p class="error">Could not load the episodes: ${e.message}</p>`);
+      if (shown === null) setHtml(el, html`<p class="error">Could not load the episodes: ${e.message}</p>`);
       return;
     }
     const key = list.map((e) => `${e.id}:${e.title}:${e.audioUrl ?? ''}`).join('|');
-    if (!el.isConnected || key === shown) return;
+    if (key === shown) return;
     shown = key;
     el.setAttribute('aria-busy', 'false');
     // Transcripts someone has open stay open.
@@ -144,7 +142,7 @@ export function mountRecaps(root, openId) {
     d.dataset.loaded = 'true';
     const box = d.querySelector('.transcript');
     try {
-      const e = await api(`/api/v1/recaps/${d.dataset.transcript}`);
+      const e = await scope.wait(api(`/api/v1/recaps/${d.dataset.transcript}`));
       setHtml(box, html`${(e.transcript || []).map((l) => html`
         <p><span class="speaker ${l.speaker}">${speakerName(l.speaker)}</span> ${l.text}</p>`)}`);
     } catch (err) {
@@ -152,7 +150,7 @@ export function mountRecaps(root, openId) {
     }
   }
 
-  return stop;
+  return () => scope.dispose();
 }
 
 const SPEAKERS = { zip: 'Zip', sarge: 'Sarge', quill: 'Quill' };

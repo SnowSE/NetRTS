@@ -8,18 +8,14 @@ import * as THREE from 'three';
  * light in the player's color, as strong as mat.userData.rim.value (the view raises it as the camera
  * pulls back), so armies read by color from far off.
  */
-export function entityMaterial({ rim = false } = {}) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.72, metalness: 0.04 });
-  mat.userData.rim = { value: 0.3 };
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = mat.userData.rim;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>
-        attribute float team; attribute float glow; attribute vec2 limb;
-        attribute vec3 iTeam; attribute float iFlash; attribute float iCut; attribute vec3 iWalk; attribute vec2 iDraw;
-        varying float vTeam; varying float vGlow; varying vec3 vTeamCol; varying float vFlash; varying float vCut; varying float vLocalY;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vTeam = team; vGlow = glow; vTeamCol = iTeam; vFlash = iFlash; vCut = iCut; vLocalY = position.y;
+/** iCut for an instance that is whole: the height (in its model's own units) above which it isn't drawn, as a building going up. */
+export const NO_CUT = 99;
+
+/**
+ * The vertex shader's posing, shared with the shadow pass so a unit's shadow walks, chops and draws a bow
+ * as the unit does.
+ */
+const POSE = `
         // Swing limbs about the hip or shoulder: iWalk = (phase, leg swing, arm swing). A negative arm
         // swing raises both arms together, up to that many radians (a pickaxe, hammer or sword chop).
         float kind = abs(limb.x);
@@ -55,7 +51,21 @@ export function entityMaterial({ rim = false } = {}) {
           vec3 hinge = vec3(0.0, pivot, limb.y);
           vec3 p = transformed - hinge;
           transformed = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c) + hinge;
-        }`);
+        }`;
+
+export function entityMaterial({ rim = false } = {}) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.72, metalness: 0.04 });
+  mat.userData.rim = { value: 0.3 };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRim = mat.userData.rim;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float team; attribute float glow; attribute vec2 limb;
+        attribute vec3 iTeam; attribute float iFlash; attribute float iCut; attribute vec3 iWalk; attribute vec2 iDraw;
+        varying float vTeam; varying float vGlow; varying vec3 vTeamCol; varying float vFlash; varying float vCut; varying float vLocalY;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vTeam = team; vGlow = glow; vTeamCol = iTeam; vFlash = iFlash; vCut = iCut; vLocalY = position.y;
+${POSE}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vTeam; varying float vGlow; varying vec3 vTeamCol; varying float vFlash; varying float vCut; varying float vLocalY;`)
@@ -78,13 +88,13 @@ export function entityMaterial({ rim = false } = {}) {
   return mat;
 }
 
-/** Shadow pass companion to entityMaterial: construction sites cast only the part already built. */
+/** Shadow pass companion to entityMaterial: construction sites cast only the part already built, and units cast the pose they're in. */
 export function entityDepthMaterial() {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float iCut; varying float vCut; varying float vLocalY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut = iCut; vLocalY = position.y;');
+      .replace('#include <common>', '#include <common>\nattribute vec2 limb; attribute float iCut; attribute vec3 iWalk; attribute vec2 iDraw; varying float vCut; varying float vLocalY;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCut = iCut; vLocalY = position.y;\n${POSE}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vCut; varying float vLocalY;')
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLocalY > vCut) discard;');

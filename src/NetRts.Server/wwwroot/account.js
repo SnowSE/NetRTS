@@ -1,6 +1,6 @@
 // Account page: Discord sign-in, the bots you own, matches you host, and (for Discord server admins and the
 // league runners they pick) league matches. Admins also pick the league runners here.
-import { api, html, setHtml, playerLabel, verifiedBadge, fmt } from './util.js';
+import { api, html, setHtml, playerLabel, verifiedBadge, fmt, mountScope } from './util.js';
 import { GAME, say } from './lore.js';
 import { earnedHtml } from './achievements.js';
 import { rulesField, fillRules, chosenRules } from './rulesets.js';
@@ -15,7 +15,8 @@ export function mountAccount(root, onAccount) {
   let info = null;
   let shownKey = null;   // { name, apiKey } after registering a bot or replacing a key: shown once
   let message = null;    // { error: bool, text }
-  let hostTimer = null;   // refreshes the matches you're hosting while any is waiting or running
+  const scope = mountScope();
+  let hosted = null;      // the poll that refreshes the matches you're hosting while any is waiting or running
   const failed = /[?&]error=discord/.test(location.hash);
 
   async function load() {
@@ -353,22 +354,26 @@ export function mountAccount(root, onAccount) {
     load();
   }
 
-  async function loadHosted() {
-    clearTimeout(hostTimer);
+  /** The hosted matches now, then every few seconds (in a tab that's showing) until all of them are over. */
+  function loadHosted() {
+    if (hosted) hosted.now(); else hosted = scope.every(fetchHosted, 3000);
+  }
+
+  async function fetchHosted() {
     const el = root.querySelector('#hosted');
-    if (!el) return;
+    if (!el) return false;
     let list;
     try {
       list = await api('/api/v1/account/matches');
     } catch (e) {
       if (alive && el.isConnected) setHtml(el, html`<p class="error">Could not load your hosted matches: ${e.message}</p>`);
-      return;
+      return false;
     }
-    if (!alive || !el.isConnected) return;
+    if (!alive || !el.isConnected) return false;
     setHtml(el, list.length ? html`<ul class="match-list hosted">${list.map(hostedRow)}</ul>`
       : html`<p class="empty">None right now. Matches you host show up here until a while after they finish.</p>`);
     el.querySelectorAll('[data-start], [data-calloff]').forEach((b) => b.addEventListener('click', () => hostAction(b)));
-    if (list.some((m) => m.status !== 'Completed')) hostTimer = setTimeout(loadHosted, 3000);
+    return list.some((m) => m.status !== 'Completed');
   }
 
   function hostedRow(m) {
@@ -426,5 +431,5 @@ export function mountAccount(root, onAccount) {
   }
 
   load();
-  return () => { alive = false; clearTimeout(hostTimer); };
+  return () => { alive = false; scope.dispose(); };
 }

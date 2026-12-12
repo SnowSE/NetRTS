@@ -280,6 +280,16 @@ a fresh `TaskCompletionSource` and completes the old one.
 `data: {json}` line per tick. Browsers support it natively with `EventSource`. It's one-way
 (server → client), which is all a spectator needs, and it's simpler than WebSockets.
 
+A frame of a sixteen-player match is hundreds of kilobytes of JSON, and every spectator gets the same
+one. So the server builds each tick's frame **once** (`SpectatorFrame`): serialized once, gzipped
+once, and the same bytes written to every open stream. That works because a gzip stream can be made
+of pieces deflated apart, as long as each ends on a "sync flush"; each connection adds only its own
+header and, at the end, a checksum (`Crc32.Append` combines the pieces' checksums without reading
+the bytes again). Thirty spectators of a late-game brawl cost about a tenth of a core and 30 KB/s
+each; uncompressed and serialized per viewer, it was over 1 MB/s each. Who can see what (`?fog=true`)
+is the bulkiest part of a frame, so the page only asks for it while the viewer has picked a player's
+view.
+
 > **Exercise:** measure it. Write a bot that busy-polls `/state` every 50 ms and count requests per
 > match versus the long-polling `BotLoop`.
 

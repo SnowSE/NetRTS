@@ -9,25 +9,27 @@ const sunFrom = (elevation, azimuth) => new THREE.Vector3().setFromSphericalCoor
 
 /**
  * The looks. sky: three.js Sky settings; grade: warm (highlight tint), cool (shadow tint), split (how much
- * of each), contrast, saturation, vignette. haze tints the far ground toward the horizon.
+ * of each), contrast, saturation, vignette. haze tints the far ground toward the horizon. A low sun lights
+ * level ground at a slant, so morning and golden hour carry a stronger sun and exposure than noon to keep
+ * the field as bright; exposures are tuned for the renderer's neutral tone mapping.
  */
 export const MOODS = {
   morning: {
-    sun: sunFrom(24, 125), sunColor: '#ffd9b0', sunI: 2.5, shadow: 0.9,
+    sun: sunFrom(26, 125), sunColor: '#ffd9b0', sunI: 2.9, shadow: 0.9,
     sky: { turbidity: 4, rayleigh: 1.9, mieCoefficient: 0.004, mieDirectionalG: 0.8 },
-    hemi: ['#bfd6ff', '#5d5442', 0.6], env: 0.6, exposure: 1.0, fog: '#c8d5e2', fogFar: 4.2,
+    hemi: ['#bfd6ff', '#5d5442', 0.6], env: 0.6, exposure: 1.05, fog: '#c8d5e2', fogFar: 4.2,
     grade: { warm: [1.06, 1.0, 0.9], cool: [0.9, 0.97, 1.1], split: 0.55, contrast: 1.06, saturation: 1.0, vignette: 0.5 },
   },
   noon: {
     sun: sunFrom(52, 205), sunColor: '#fff0da', sunI: 2.9, shadow: 1,
     sky: { turbidity: 3.2, rayleigh: 1.1, mieCoefficient: 0.003, mieDirectionalG: 0.82 },
-    hemi: ['#b9d3ff', '#6a5a40', 0.55], env: 0.55, exposure: 0.95, fog: '#bccbd8', fogFar: 4.6,
+    hemi: ['#b9d3ff', '#6a5a40', 0.55], env: 0.55, exposure: 1.0, fog: '#bccbd8', fogFar: 4.6,
     grade: { warm: [1.04, 1.0, 0.94], cool: [0.95, 0.99, 1.05], split: 0.35, contrast: 1.06, saturation: 1.02, vignette: 0.45 },
   },
   golden: {
-    sun: sunFrom(13, 250), sunColor: '#ffb27a', sunI: 2.7, shadow: 0.95,
+    sun: sunFrom(20, 250), sunColor: '#ffb27a', sunI: 3.4, shadow: 0.95,
     sky: { turbidity: 7.5, rayleigh: 2.6, mieCoefficient: 0.006, mieDirectionalG: 0.86 },
-    hemi: ['#c4bdf0', '#6b4a30', 0.5], env: 0.5, exposure: 1.05, fog: '#e0c6a8', fogFar: 3.8,
+    hemi: ['#c4bdf0', '#6b4a30', 0.5], env: 0.5, exposure: 1.12, fog: '#e0c6a8', fogFar: 3.8,
     grade: { warm: [1.12, 1.0, 0.82], cool: [0.86, 0.96, 1.12], split: 0.8, contrast: 1.08, saturation: 1.04, vignette: 0.65 },
   },
   overcast: {
@@ -37,6 +39,33 @@ export const MOODS = {
     grade: { warm: [1.0, 1.0, 0.98], cool: [0.94, 0.98, 1.04], split: 0.3, contrast: 1.04, saturation: 0.9, vignette: 0.45 },
   },
 };
+
+/**
+ * The sun's shadow-pass material for the land and what grows and stands on it: only the part on the
+ * playing field (W by H tiles from the origin) casts. The wall around the field and the valley rim behind
+ * it are tall enough that a morning or evening sun would lay their shadow across the players' bases, or
+ * the whole field, flattening the very light those moods are for.
+ */
+export function fieldCasterDepth(W, H) {
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uField = { value: new THREE.Vector2(W, H) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCastAt;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 castAt = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          castAt = instanceMatrix * castAt;
+        #endif
+        vCastAt = (modelMatrix * castAt).xz;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCastAt; uniform vec2 uField;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        // 0.3 in from the edge: the foot of the wall around the field stands on the outermost tiles.
+        if (vCastAt.x < 0.3 || vCastAt.y < 0.3 || vCastAt.x > uField.x - 0.3 || vCastAt.y > uField.y - 0.3) discard;`);
+  };
+  return mat;
+}
 
 /** Which look a map gets: mostly fair weather, now and then a gray day. */
 export function moodFor(seed) {
@@ -80,6 +109,7 @@ export function applyMood(view, name) {
   view.hemi.intensity = mood.hemi[2];
   view.scene.fog.color.set(mood.fog);
   view.renderer.toneMappingExposure = mood.exposure;
+  view.effects?.setLight(mood);
   if (view.gradePass) setGrade(view.gradePass, mood);
 }
 

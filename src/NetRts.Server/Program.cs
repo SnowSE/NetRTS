@@ -98,6 +98,7 @@ builder.Services.AddResponseCompression(o =>
     o.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["text/javascript", "image/svg+xml"]);
 });
 builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
+builder.Services.AddSingleton<VersionedAssets>();
 
 var app = builder.Build();
 
@@ -108,6 +109,9 @@ await InitializeDatabaseAsync(app.Services);
 
 app.UseApiErrors();
 app.UseResponseCompression();
+// The page, naming its scripts and stylesheets under /v/{version}/ (kept by the browser for good), and
+// those addresses mapped back onto wwwroot. Before the static files, which serve them.
+app.UseVersionedAssets();
 app.UseDefaultFiles();
 var contentTypes = new FileExtensionContentTypeProvider();
 // The Colab notebook (#/colab): its source, which the page splits into blocks, and the notebook itself.
@@ -118,8 +122,9 @@ contentTypes.Mappings[".http"] = "text/plain; charset=utf-8";
 app.UseStaticFiles(new StaticFileOptions
 {
     ContentTypeProvider = contentTypes,
-    // Always revalidate so a redeploy never leaves spectators on stale JavaScript.
-    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+    // Always revalidate so a redeploy never leaves spectators on stale JavaScript, except a file asked for
+    // under the current version's address, which a redeploy replaces with a new address.
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = VersionedAssets.CacheControlFor(ctx.Context),
 });
 app.UseCors();
 app.UseAuthentication();

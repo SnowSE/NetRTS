@@ -1,22 +1,25 @@
 // Spectate view: #/match/{id} or #/match/{name}
-import { api, html, setHtml, esc, slotVar, displayName, playerLabel, fmt, outcomeText, mountScope, playerNames, totalOf, countedPart, rankPlayers, matchup } from './util.js';
-import { GAME, SNOW, say, ORE, unitName, upgradeName, badgerize, hqName, housingName } from './lore.js';
-import { MapView, unitPath } from './mapview.js';
+import { api, html, setHtml, slotVar, displayName, playerLabel, fmt, outcomeText, mountScope, playerNames, totalOf, countedPart, matchup } from './util.js';
+import { GAME, SNOW, say, ORE, unitName } from './lore.js';
+import { MapView } from './mapview.js';
 import { loadText, saveText } from './storage.js';
 import { openMatchFeed } from './matchfeed.js';
 import { matchClock, clockText, progressBar, buildingFacts, buildingWork } from './matchui.js';
-import { mount3d, preload3d } from './3d/mount.js';
+import { mount3d, preload3d, suits3d } from './3d/mount.js';
+import { matchLog } from './matchlog.js';
+import { renderPlayerCards, renderScoreboard, renderScoreStrip, onScreen } from './matchpanels.js';
+import { legendItems } from './matchkey.js';
 
-const HOT = /Lost|Destroyed|Killed|Eliminated|Failed/;
+const BIG_MAP = 64;   // tiles: past this the whole 2D map is a field of dots
 
 export function mountSpectate(root, matchKey) {
   const byName = !/^[0-9a-fA-F-]{36}$/.test(matchKey);
   let matchId = byName ? null : matchKey;
   document.title = `${say('Match', 'Brawl')} – ${GAME}`;
-  setHtml(root, html`
+  setHtml(root, html`<div class="match-page">
     <div id="banner-slot" aria-live="polite"></div>
     <div class="match-head">
-      <div>
+      <div class="match-title">
         <p class="small" style="margin:0 0 6px"><a href="#/" id="back-link">${say('All matches', 'All brawls')}</a></p>
         <div class="title-row">
           <h1 id="title">${say('Loading match…', 'Waking the badgers…')}</h1>
@@ -29,7 +32,7 @@ export function mountSpectate(root, matchKey) {
         <div class="speed" id="speed" role="group" aria-label="Match speed" hidden></div>
       </div>
     </div>
-    <div class="arena">
+    <div class="arena settling">
       <div class="map-col">
         <div class="map-toolbar">
           <fieldset class="field" id="vision-field" hidden>
@@ -39,16 +42,20 @@ export function mountSpectate(root, matchKey) {
           </fieldset>
           <ul class="legend" id="map-legend" aria-label="Map key">${legendItems()}</ul>
           <div class="map-controls" role="toolbar" aria-label="Map view">
-            <button type="button" id="view3d" aria-pressed="false" title="Fly around the battlefield in 3D (3)">3D</button>
+            <span class="view-pick" role="group" aria-label="3D view or map">
+              <button type="button" id="view3d" aria-pressed="false" title="Fly around the battlefield in 3D (3)">3D view</button>
+              <button type="button" id="view2d" aria-pressed="true" title="The flat map (3)">Map</button>
+            </span>
             <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
             <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button>
             <button type="button" id="zoom-fit" title="Show the whole map (0)">Fit</button>
-            <button type="button" id="follow" aria-pressed="false" title="Keep the camera on the biggest fight (F)">${say('Follow the fight', 'Follow the brawl')}</button>
+            <button type="button" id="follow" aria-pressed="false" data-label="${say('Follow the fight', 'Follow the brawl')}" title="Keep the camera on the biggest fight (F)">${say('Follow the fight', 'Follow the brawl')}</button>
             <button type="button" id="fly" aria-pressed="false" title="Free flight: mouse to look, WASD to move, E/Q up and down, Shift for speed, Esc to land" hidden>Fly</button>
             <button type="button" id="grid3d" aria-pressed="false" title="Show the tile grid" hidden>Grid</button>
             <button type="button" id="quality3d" title="Graphics quality" hidden>Quality</button>
             <button type="button" id="sound3d" aria-expanded="false" aria-controls="sound-panel" title="Music, sound effects and voices" hidden>Sound</button>
             <span class="zoom-level" id="zoom-level" aria-live="polite">1×</span>
+            <button type="button" id="key" aria-expanded="false" aria-controls="map-legend" title="What the map's symbols mean">Key</button>
             <button type="button" id="fullscreen" aria-pressed="false" title="Full screen (G)">Full screen</button>
           </div>
         </div>
@@ -85,6 +92,7 @@ export function mountSpectate(root, matchKey) {
               <ol class="fs-feed" id="fs-feed"></ol>
             </div>
           </section>
+          <div class="fs-strip" id="fs-strip" role="group" aria-label="Scores"></div>
           <div class="sound-panel" id="sound-panel" role="group" aria-label="Sound" hidden>
             <label class="sound-row sound-mute"><input type="checkbox" id="snd-on"> Sound on</label>
             <label class="sound-row" for="snd-music">Music <output id="snd-music-v"></output></label>
@@ -117,7 +125,7 @@ export function mountSpectate(root, matchKey) {
           <ol id="feed" aria-live="off"><li class="muted"><span></span><span>${say('Waiting for the first tick…', 'Waiting for the opening whistle…')}</span></li></ol>
         </section>
       </aside>
-    </div>`);
+    </div></div>`);
 
   const $ = (id) => root.querySelector('#' + id);
   const canvas = $('map'), frame = $('frame'), overlay = $('overlay'), tooltip = $('tooltip');
@@ -127,7 +135,7 @@ export function mountSpectate(root, matchKey) {
   let is3d = false;
   let anchor3d = null;     // where the pointer last hovered in 3D, for refreshing the tooltip
   const showMap = (map) => { view.setMap(map); view3d?.setMap(map); };
-  const showState = (s) => { view.setState(s); view3d?.setState(s); syncPause(); };
+  const showState = (s) => { view.setState(s); view3d?.setState(s); syncPause(); goToTheFight(); };
   /** The 3D picture stands still while the match or the replay is paused. */
   const syncPause = () => view3d?.setPaused(replay ? !replay.playing : !!state?.paused);
 
@@ -140,10 +148,17 @@ export function mountSpectate(root, matchKey) {
   let result = null;
   let finished = false;
   let visionSlots = '';
+  let fogOnAsk = false;   // a live feed is open: it sends players' vision once one is picked
   let replay = null;       // playing back recorded frames (see startReplay)
   let replayNote = '';     // why there is no replay, when there isn't one
-  const events = [];
-  const eventKeys = new Set();
+  const isFull = () => frame.classList.contains('is-full');
+  // Panels are only kept up to date while they can be seen: the side column's off screen or behind the
+  // full-screen map, the full-screen ones when it is closed or they are folded away.
+  const sideSeen = { players: onScreen($('players'), scope, () => renderPlayers()), feed: onScreen($('feed'), scope, () => log.draw()) };
+  const fsOpen = (id) => isFull() && !$(id).hidden;
+  const log = matchLog($('feed'), $('fs-feed'), { listShown: () => !isFull() && sideSeen.feed.shown, shortShown: () => fsOpen('info-body'), later });
+  /** A panel has just come into view (full screen on or off, a panel unfolded): bring it up to date. */
+  const catchUp = () => { renderPlayers(); log.draw(); updateReplayControls(false); };
 
   const names = () => playerNames(summary, state);
 
@@ -152,18 +167,34 @@ export function mountSpectate(root, matchKey) {
     const cs = getComputedStyle(frame);
     const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
     const w = frame.clientWidth - padX;
+    const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const edge = padY + frame.offsetHeight - frame.clientHeight;   // the frame's own padding and border
+    const full = frame.classList.contains('is-full'), phone = window.innerWidth < 760;
     let h;
-    if (frame.classList.contains('is-full')) {
-      h = frame.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (full) {
+      h = frame.clientHeight - padY;
     } else {
       const top = frame.getBoundingClientRect().top + window.scrollY;
-      // Show the whole map without scrolling where possible; phones fall back to width.
-      h = window.innerWidth < 760 ? w : Math.max(300, window.innerHeight - top - 40);
+      // Show the whole map (and the line under it) without scrolling where possible; phones fall back to width.
+      h = phone ? w : Math.max(300, window.innerHeight - top - 40 - edge);
     }
     view.fit(w, h);
     // The 3D view fills the same space, but never taller than wide on a phone.
+    const h3d = Math.round(phone && !full ? w * 0.8 : h);
     box3d.style.width = `${w}px`;
-    box3d.style.height = `${Math.round(window.innerWidth < 760 && !frame.classList.contains('is-full') ? w * 0.8 : h)}px`;
+    box3d.style.height = `${h3d}px`;
+    // The frame is this tall whatever is in it yet (a message, the map, the 3D view), so nothing under it
+    // moves when the map arrives.
+    frame.style.setProperty('--frame-h', full ? '0px' : `${Math.round((is3d ? h3d : h) + edge)}px`);
+  };
+  // The page under the title is shown once it knows what it holds (a replay bar or not, which view, how
+  // many players), so it appears in place instead of settling in front of the viewer.
+  const arena = frame.closest('.arena');
+  const reveal = () => {
+    if (!arena.classList.contains('settling')) return;
+    renderPlayers(true);
+    fit();
+    arena.classList.remove('settling');
   };
   const ro = new ResizeObserver(fit);
   ro.observe(frame);
@@ -222,18 +253,28 @@ export function mountSpectate(root, matchKey) {
     queueMicrotask(() => refreshTooltip()); // defined further down
   };
   view.onCameraChange(view);
-  $('zoom-in').addEventListener('click', () => (is3d ? view3d.zoomStep('in') : view.zoomCenter(1.5)));
-  $('zoom-out').addEventListener('click', () => (is3d ? view3d.zoomStep('out') : view.zoomCenter(1 / 1.5)));
-  $('zoom-fit').addEventListener('click', () => (is3d ? view3d.overview() : view.resetView()));
+  $('zoom-in').addEventListener('click', () => (is3d ? view3d?.zoomStep('in') : view.zoomCenter(1.5)));
+  $('zoom-out').addEventListener('click', () => (is3d ? view3d?.zoomStep('out') : view.zoomCenter(1 / 1.5)));
+  $('zoom-fit').addEventListener('click', () => (is3d ? view3d?.overview() : view.resetView()));
   followBtn.addEventListener('click', () => {
-    if (is3d) view3d.setMode(view3d.mode === 'director' ? 'orbit' : 'director');
+    if (is3d) view3d?.setMode(view3d.mode === 'director' ? 'orbit' : 'director');
     else view.setFollow(!view.follow);
   });
+  // A big map opens on the biggest fight, once there is one, until the viewer takes the camera.
+  let ownCamera = false;
+  const tookCamera = () => { ownCamera = true; };
+  for (const id of ['zoom-in', 'zoom-out', 'zoom-fit', 'follow']) $(id).addEventListener('click', tookCamera);
+  for (const type of ['wheel', 'pointerdown', 'keydown']) canvas.addEventListener(type, tookCamera, { passive: true });
+  function goToTheFight() {
+    if (ownCamera || is3d || !view.map || Math.max(view.map.width, view.map.height) <= BIG_MAP) return;
+    if (!view.state.units.some((u) => u.activity === 'Attacking')) return;
+    ownCamera = true;
+    view.setFollow(true);
+  }
 
   // Full screen: the map frame fills the screen with a collapsible scoreboard. Uses the Fullscreen API
   // where there is one, and a fixed overlay where there isn't (iPhone Safari).
   const fullBtn = $('fullscreen'), boardToggle = $('board-toggle');
-  const isFull = () => frame.classList.contains('is-full');
   // The map controls sit in the toolbar above the map, so they never hide part of it; full screen has
   // no toolbar, so there they float over the map's top-right corner.
   const controls = frame.parentElement.querySelector('.map-controls'), toolbar = controls.parentElement;
@@ -246,6 +287,7 @@ export function mountSpectate(root, matchKey) {
     fullBtn.setAttribute('aria-pressed', String(on));
     fullBtn.textContent = on ? 'Exit full screen' : 'Full screen';
     fit();
+    catchUp();
   };
   const toggleFull = async () => {
     if (!isFull()) {
@@ -272,6 +314,7 @@ export function mountSpectate(root, matchKey) {
     toggle.addEventListener('click', () => {
       const open = toggle.getAttribute('aria-expanded') !== 'true';
       setPanel(toggle, open);
+      catchUp();
       saveText('localStorage', key, open ? 'open' : 'closed');
     });
   }
@@ -359,11 +402,15 @@ export function mountSpectate(root, matchKey) {
   };
 
   // ---------- 3D view
-  const btn3d = $('view3d'), flyBtn = $('fly'), gridBtn = $('grid3d'), qualityBtn = $('quality3d');
+  const btn3d = $('view3d'), btn2d = $('view2d'), keyBtn = $('key'), flyBtn = $('fly'), gridBtn = $('grid3d'), qualityBtn = $('quality3d');
   const MODE_NAMES = { orbit: 'Orbit', fly: 'Flying', follow: 'Riding along', director: 'Director' };
-  let cardKey = '';
+  let cardKey = '', cinema = false;
   function render3dControls() {
     btn3d.setAttribute('aria-pressed', String(is3d));
+    btn2d.setAttribute('aria-pressed', String(!is3d));
+    // The director's cut: full screen, the panels make way for the film and a line of scores (styles.css).
+    if (frame.classList.toggle('is-cinema', is3d && view3d?.mode === 'director') !== cinema) { cinema = !cinema; renderPlayers(true); }
+    keyBtn.hidden = is3d;
     for (const b of [flyBtn, gridBtn, qualityBtn, soundBtn]) b.hidden = !is3d;
     if (!is3d) showSoundPanel(false);
     for (const id of ['zoom-in', 'zoom-out', 'zoom-fit', 'follow']) $(id).hidden = false;
@@ -394,33 +441,8 @@ export function mountSpectate(root, matchKey) {
       <div class="small muted">Esc or drag to let go</div>`);
     card.hidden = false;
   }
-  async function set3d(on) {
-    if (on && !view3d) {
-      // Building the scene keeps the browser busy for a moment on a slow computer: say so first.
-      setOverlay(say('Building the 3D view…', 'Building the 3D valley…'), 'This takes a few seconds the first time.', true);
-      await scope.wait(new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
-      try {
-        const v = await mount3d(box3d, { names, scope, onReady: () => setOverlay(null) });
-        scope.cleanup(v.dispose);
-        ({ view3d, audio } = v);
-      } catch (e) {
-        setOverlay('The 3D view could not start', e?.message || 'This browser may not support WebGL.');
-        later(() => setOverlay(null), 3500);
-        return;
-      }
-      view3d.onModeChange = () => render3dControls();
-      view3d.onQualityChange = () => render3dControls();
-      view3d.onFollowChange = (u) => renderCard(u);
-      view3d.onDrama = () => { if (replay?.playing && view3d.mode === 'director') replay.slowUntil = performance.now() + 2500; };   // a fallen HQ, in slow motion
-      view3d.onHoverTile = (tile, at) => {
-        anchor3d = at || null;
-        inspect(tile, at);
-      };
-      if (view.map) view3d.setMap(view.map);
-      if (view.state) view3d.setState(view.state);
-      syncPause();
-      view3d.setVision(view.vision);
-    }
+  /** The page laid out for the 3D view or the map: at once, before the 3D view has loaded, so nothing moves when it has. */
+  function show3d(on, focus = true) {
     is3d = on;
     audio?.setActive(on);
     renderSound();
@@ -429,12 +451,62 @@ export function mountSpectate(root, matchKey) {
     box3d.hidden = !on;
     inspect(null);
     if (!on) renderCard(null);
-    saveText('localStorage', 'netrts.view', on ? '3d' : '2d');
     render3dControls();
     fit();
-    if (on) view3d.renderer.domElement.focus({ preventScroll: true });
+    if (on && focus) view3d?.renderer.domElement.focus({ preventScroll: true });
   }
-  btn3d.addEventListener('click', () => set3d(!is3d));
+  let building3d = false;
+  /** remember: this is the viewer's own choice, kept for next time. quiet: if 3D can't start, just show the map. */
+  async function set3d(on, { remember = true, quiet = false } = {}) {
+    if (remember && (!on || view3d)) saveText('localStorage', 'netrts.view', on ? '3d' : '2d');
+    show3d(on);
+    if (!on || view3d || building3d) return;
+    building3d = true;
+    // Building the scene keeps the browser busy for a moment on a slow computer: say so first.
+    setOverlay(say('Building the 3D view…', 'Building the 3D valley…'), 'This takes a few seconds the first time.', true);
+    await scope.wait(new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
+    try {
+      const v = await mount3d(box3d, { names, scope, onReady: () => setOverlay(null) });
+      scope.cleanup(v.dispose);
+      ({ view3d, audio } = v);
+    } catch (e) {
+      building3d = false;
+      if (is3d) show3d(false);
+      if (quiet) {
+        if (view.map) setOverlay(null);
+        else if (summary?.status === 'Waiting') showWaiting();
+        else setOverlay(say('Loading map…', 'Unrolling the Sanpete Valley…'), '', true);
+      } else {
+        setOverlay('The 3D view could not start', e?.message || 'This browser may not support WebGL.');
+        later(() => setOverlay(null), 3500);
+      }
+      return;
+    }
+    building3d = false;
+    view3d.onModeChange = () => render3dControls();
+    view3d.onQualityChange = () => render3dControls();
+    view3d.onFollowChange = (u) => renderCard(u);
+    view3d.onDrama = () => { if (replay?.playing && view3d.mode === 'director') replay.slowUntil = performance.now() + 2500; };   // a fallen HQ, in slow motion
+    view3d.onHoverTile = (tile, at) => {
+      anchor3d = at || null;
+      inspect(tile, at);
+    };
+    if (view.map) view3d.setMap(view.map);
+    if (view.state) view3d.setState(view.state);
+    syncPause();
+    view3d.setVision(view.vision);
+    if (remember && is3d) saveText('localStorage', 'netrts.view', '3d');
+    // The sound and the 3D buttons, now that there is a view (or it rests, if the viewer went back to the
+    // map). A view nobody asked for doesn't take the keyboard.
+    show3d(is3d, !quiet);
+  }
+  btn3d.addEventListener('click', () => set3d(true));
+  btn2d.addEventListener('click', () => set3d(false));
+  keyBtn.addEventListener('click', () => {
+    const open = keyBtn.getAttribute('aria-expanded') !== 'true';
+    keyBtn.setAttribute('aria-expanded', String(open));
+    $('map-legend').classList.toggle('open', open);
+  });
 
   // ---------- sound (3D view only): music, effects and voices, each with its own volume
   let audio = null;
@@ -500,36 +572,49 @@ export function mountSpectate(root, matchKey) {
   canvas.addEventListener('keydown', (e) => { if (e.key === '3' && !e.ctrlKey && !e.metaKey) set3d(true); });
 
   // ---------- rendering pieces
+  let headerKey = '', clockKey = '';
   function renderHeader() {
     const players = [...(state?.players || summary?.players || [])].sort((a, b) => a.slot - b.slot);
     const seats = summary?.maxPlayers ?? players.length;
     const vs = matchup(players, seats);
+    // A named match shows its name, with the matchup beside it.
+    const title = summary?.name || vs;
+    const sub = summary ? `${summary.mapWidth} × ${summary.mapHeight} map, seed ${summary.seed}, ${state?.tickIntervalMs || summary.tickIntervalMs} ms per tick, ${say('match', 'brawl')} ${summary.matchId.slice(0, 8)}` : '';
+    const key = `${title}|${vs}|${sub}`;
+    if (key === headerKey) return;   // the same every tick: leave the page alone
+    headerKey = key;
     // A heat links back to its league match, where every heat's scoreboard is.
     if (summary?.parentMatchId) {
       $('back-link').href = `#/match/${summary.parentMatchId}`;
       $('back-link').textContent = `${(summary.name || '').replace(/-h\d+$/, '')}: all heats`;
     }
-    // A named match shows its name, with the matchup beside it.
-    const title = summary?.name || vs;
     $('title').textContent = title;
     $('matchup').textContent = summary?.name ? vs : '';
     $('matchup').hidden = !summary?.name;
     $('fs-title').textContent = title;
     $('fs-matchup').textContent = summary?.name ? vs : '';
     document.title = `${title} – ${GAME}`;
-    if (summary) {
-      $('subtitle').textContent = `${summary.mapWidth} × ${summary.mapHeight} map, seed ${summary.seed}, ${state?.tickIntervalMs || summary.tickIntervalMs} ms per tick, ${say('match', 'brawl')} ${summary.matchId.slice(0, 8)}`;
-    }
+    if (summary) $('subtitle').textContent = sub;
   }
 
   function renderClock() {
     const { tick, max, pct } = matchClock({ state, summary });
     const status = replay ? 'Replay' : finished ? 'Completed' : (state?.status ?? summary?.status ?? 'Waiting');
     const paused = status === 'Active' && (state?.paused ?? summary?.paused);
-    setHtml($('clock'), html`
+    const box = $('clock'), key = `${paused ? 'Paused' : status}|${max}`;
+    const now = box.querySelector('.tick-now'), bar = box.querySelector('[role="progressbar"]');
+    if (key === clockKey && now && bar) {
+      // Only the numbers move from tick to tick.
+      if (now.textContent !== fmt(tick)) now.textContent = fmt(tick);
+      bar.setAttribute('aria-valuenow', String(tick));
+      bar.firstElementChild.style.width = `${pct.toFixed(2)}%`;
+      return;
+    }
+    clockKey = key;
+    setHtml(box, html`
       <div class="clock-top">
         <span class="status ${paused ? 'Paused' : status}">${paused ? 'Paused' : status === 'Active' ? 'Live' : status}</span>
-        <span class="tick">${fmt(tick)} <small>/ ${fmt(max)} ticks</small></span>
+        <span class="tick"><span class="tick-now">${fmt(tick)}</span> <small>/ ${fmt(max)} ticks</small></span>
       </div>
       ${progressBar(pct, { label: 'Match progress', now: tick, max })}`);
   }
@@ -537,11 +622,11 @@ export function mountSpectate(root, matchKey) {
   function renderVision() {
     const players = [...(state?.players || [])].sort((a, b) => a.slot - b.slot);
     const key = players.map((p) => p.slot + p.name).join('|');
+    // Vision is there to pick while the live feed can send it, or when the frames on hand carry it.
+    const noVision = !players.length || !(fogOnAsk || players.some((p) => p.visibility?.length));
+    if ($('vision-field').hidden !== noVision) $('vision-field').hidden = noVision;
     if (!players.length || key === visionSlots) return;
     visionSlots = key;
-    const field = $('vision-field');
-    const hasFog = players.some((p) => p.visibility?.length);
-    field.hidden = !hasFog;
     const cur = view.vision == null ? 'all' : String(view.vision);
     // Big matches get a drop-down; a row of sixteen buttons doesn't fit.
     $('vision').classList.toggle('segmented', players.length <= 4);
@@ -559,112 +644,55 @@ export function mountSpectate(root, matchKey) {
     const slot = e.target.value === 'all' ? null : Number(e.target.value);
     view.setVision(slot);
     view3d?.setVision(slot);
+    feed?.setFog(slot != null);
     refreshTooltip();
   });
 
-  /** The full-screen scoreboard: everyone ranked by total score, eliminated players last. */
-  function renderBoard(list, byId, winnerId) {
-    const rows = rankPlayers(list, (p) => p.score || byId.get(p.playerId)?.score);
-    const num = (v) => (typeof v === 'number' ? fmt(v) : '–');
-    setHtml($('board-list'), html`${rows.map(({ p, total }, i) => {
-      const score = p.score || byId.get(p.playerId)?.score;
-      return html`
-      <tr class="${p.eliminated ? 'out' : ''}" style="--pc:${slotVar(p.slot)}">
-        <td class="rank">${i + 1}</td>
-        <th scope="row">
-          <span class="pname">${displayName(p.name)}</span>
-          ${winnerId && p.playerId === winnerId ? html`<span class="badge won">${say('Winner', 'Top Badger')}</span>` : ''}
-          ${score ? html`<span class="breakdown">D ${fmt(score.destruction)} · ${countedPart(score).short} ${fmt(countedPart(score).value)} · S ${fmt(score.survival)}</span>` : ''}
-        </th>
-        <td class="num board-score">${fmt(total)}</td>
-        <td class="num x">${num(p.resources)}</td>
-        <td class="num x">${num(p.unitCount)}</td>
-        <td class="num x">${num(p.buildingCount)}</td>
-        <td class="num xx">${num(p.incomePerMinute)}</td>
-      </tr>`;
-    })}`);
-    const tick = state?.tick ?? summary?.tick;
-    $('board-tick').textContent = tick != null ? `tick ${fmt(tick)}` : '';
-  }
-
-  function renderPlayers() {
+  // The cards and the scoreboard: at most eight times a second (a replay can run at 32 ticks a second),
+  // and only the one that can be seen.
+  const PANEL_MS = 120;
+  let panelsAt = -PANEL_MS, panelsDue = 0;
+  function renderPlayers(now = false) {
+    const wait = now ? 0 : panelsAt + PANEL_MS - performance.now();
+    if (wait > 0) {
+      panelsDue ||= later(() => { panelsDue = 0; renderPlayers(); }, wait);
+      return;
+    }
     const winnerId = (state?.outcome || result?.outcome || summary?.outcome)?.winnerId;
     const atEnd = !replay || replay.tick >= replay.last;
-    const done = (finished || !!result) && atEnd;
     const byId = new Map((atEnd ? result?.players || [] : []).map((p) => [p.playerId, p]));
     // The summary knows who verified their bot with Discord; the live state doesn't.
     const seat = new Map((summary?.players || []).map((p) => [p.playerId, p]));
-    const label = (p) => playerLabel({ ...p, ...seat.get(p.playerId) });
     let list;
     if (state) list = state.players;
     else if (result) list = result.players;
     else list = (summary?.players || []).map((p) => ({ ...p, pending: true }));
     list = [...list].sort((a, b) => a.slot - b.slot);
     if (!list.length) { setHtml($('players'), html`<p class="empty">No one has joined yet.</p>`); return; }
-    renderBoard(list, byId, done && winnerId);
-    // Five or more players: compact cards that wrap, so sixteen fit beside the map.
-    const many = list.length > 4;
-    $('players').classList.toggle('players-many', many);
-    setHtml($('players'), html`${list.map((p) => {
-      const r = byId.get(p.playerId);
-      const score = p.score || r?.score;
-      const won = done && winnerId && p.playerId === winnerId;
-      if (many) {
-        return html`
-      <article class="player compact ${p.eliminated ? 'out' : ''}" style="--pc:${slotVar(p.slot)}" aria-label="${displayName(p.name)}">
-        <h3>${label(p)}${p.eliminated ? html`<span class="badge dead">${say('Out', 'Hibernating')}</span>` : ''}${won ? html`<span class="badge won">${say('Winner', 'Top Badger')}</span>` : ''}</h3>
-        ${score ? html`<p class="counts">Score ${fmt(totalOf(score))}</p>` : ''}
-        ${typeof p.resources === 'number' ? html`<p class="counts">${fmt(p.resources)} ${ORE} · ${p.unitCount} units</p>` : ''}
-      </article>`;
-      }
-      return html`
-      <article class="player ${p.eliminated ? 'out' : ''}" style="--pc:${slotVar(p.slot)}" aria-label="${displayName(p.name)}">
-        <div class="player-top">
-          <h3>${label(p)}${p.eliminated ? html`<span class="badge dead">${say('Eliminated', 'Hibernating')}</span>` : ''}${won ? html`<span class="badge won">${say('Winner', 'Top Badger')}</span>` : ''}</h3>
-          ${typeof p.resources === 'number' ? html`<span class="ore-count" title="${say('Ore in the bank', 'Grubs in the larder')}">${fmt(p.resources)} ${ORE}</span>` : ''}
-        </div>
-        ${SNOW ? html`<p class="counts">Home: ${hqName(p.slot)} · Lives in ${housingName(p.slot)}</p>` : ''}
-        ${typeof p.unitCount === 'number' ? html`<p class="counts">${p.unitCount} ${say('unit', 'badger')}${p.unitCount === 1 ? "" : "s"}, ${p.buildingCount} building${p.buildingCount === 1 ? "" : "s"}${typeof p.incomePerMinute === 'number' ? html` · <span title="${say('Ore', 'Grubs')} banked in the last 60 ticks (one minute at normal speed)">${fmt(p.incomePerMinute)} ${ORE}/min</span>` : ''}</p>` : ''}
-        ${r ? html`<p class="counts">${r.unitsProduced} ${say('units built', 'badgers trained')}, ${r.unitsLost} lost, ${r.unitsKilled} ${say('kills', 'bowled over')}, ${r.buildingsDestroyed} buildings ${say('razed', 'flattened')}, ${r.buildingsLost} lost</p>` : ''}
-        ${p.pending ? html`<p class="counts">${say('Waiting for the match to start', 'Waiting for the opening whistle')}</p>` : ''}
-        ${score ? html`<dl class="stats">
-          <div><dt>Destruction</dt><dd>${fmt(score.destruction)}</dd></div>
-          <div><dt>${countedPart(score).label}</dt><dd>${fmt(countedPart(score).value)}</dd></div>
-          <div><dt>Survival</dt><dd>${fmt(score.survival)}</dd></div>
-          <div class="total"><dt>Total</dt><dd>${fmt(totalOf(score))}</dd></div>
-        </dl>` : ''}
-        ${p.upgrades?.length ? html`<ul class="upgrades" aria-label="Upgrades">${p.upgrades.map((u) => html`<li>${upgradeName(u)}</li>`)}</ul>` : ''}
-      </article>`;
-    })}`);
+    const about = {
+      result: (p) => byId.get(p.playerId),
+      label: (p) => playerLabel({ ...p, ...seat.get(p.playerId) }),
+      winnerId: (finished || !!result) && atEnd && winnerId,
+    };
+    const strip = cinema && isFull(), board = !strip && fsOpen('board-body'), cards = !isFull() && sideSeen.players.shown;
+    if (board || cards || strip) panelsAt = performance.now();
+    if (strip) renderScoreStrip($('fs-strip'), list, about);
+    if (cards) renderPlayerCards($('players'), list, about);
+    if (!board) return;
+    renderScoreboard($('board-list'), list, about);
+    const tick = state?.tick ?? summary?.tick;
+    $('board-tick').textContent = tick != null ? `tick ${fmt(tick)}` : '';
   }
 
+  /** New lines for the play-by-play from a live frame. */
   function addEvents(list) {
-    let added = false;
-    for (const ev of list || []) {
-      const k = `${ev.tick}|${ev.kind}|${ev.message}`;
-      if (eventKeys.has(k)) continue;
-      eventKeys.add(k);
-      events.push(ev);
-      added = true;
-    }
-    if (!added) {
-      if (!events.length) {
-        setHtml($('feed'), html`<li class="muted"><span></span><span>${say('No kills, buildings or research yet.', 'No fights, buildings or classes yet.')}</span></li>`);
-      }
-      return;
-    }
-    events.sort((a, b) => b.tick - a.tick);
-    if (events.length > 200) events.length = 200;
-    setHtml($('fs-feed'), html`${events.slice(0, 14).map((ev) => html`
-      <li class="${HOT.test(ev.kind) ? 'hot' : ''}"><span class="t">${fmt(ev.tick)}</span><span>${badgerize(ev.message)}</span></li>`)}`);
-    setHtml($('feed'), html`${events.map((ev) => html`
-      <li class="${HOT.test(ev.kind) ? 'hot' : ''}"><span class="t">${fmt(ev.tick)}</span>
-        <span>${badgerize(ev.message)}<span class="k">${spaced(ev.kind)}</span></span></li>`)}`);
+    log.add(list);
+    if (!log.length) log.note(say('No kills, buildings or research yet.', 'No fights, buildings or classes yet.'));
   }
 
   function renderBanner() {
     if (replay && replay.tick < replay.last) {
-      if ($('banner-slot').childElementCount) setHtml($('banner-slot'), html``);
+      if ($('banner-slot').childElementCount) { setHtml($('banner-slot'), html``); fit(); }
       return;
     }
     if ($('banner-slot').childElementCount) return;
@@ -745,6 +773,7 @@ export function mountSpectate(root, matchKey) {
 
   function setOverlay(title, body, busy = false) {
     if (!title) { overlay.hidden = true; return; }
+    if (!busy) reveal();   // something to read: a wait, or what went wrong
     overlay.hidden = false;
     setHtml(overlay, html`<div>${busy ? html`<span class="spinner" aria-hidden="true"></span>` : ''}<strong>${title}</strong>${body ? html`<span>${body}</span>` : ''}</div>`);
   }
@@ -800,8 +829,10 @@ export function mountSpectate(root, matchKey) {
   /** The map, then the live frames (or, for a finished match with no replay, its final positions). */
   function openFeed(live) {
     feed?.close();
+    fogOnAsk = live;
     feed = openMatchFeed(matchId, {
       live,
+      fog: view.vision != null,
       onMap: (map) => { showMap(map); fit(); setOverlay(null); },
       onError: (e) => {
         if (e.code === 'MATCH_NOT_STARTED' || e.status === 409) showWaiting();
@@ -820,11 +851,13 @@ export function mountSpectate(root, matchKey) {
     addEvents(s.events);
     renderAll();
     refreshTooltip();
+    if (summary?.status !== 'Completed') reveal();   // a finished match's last frame comes just before its result and banner
   }
 
   async function showFinal() {
     if (finished) return;
     finished = true;
+    fogOnAsk = false;
     feed?.close();
     for (let attempt = 0; attempt < 5 && !result; attempt++) {
       try {
@@ -838,9 +871,8 @@ export function mountSpectate(root, matchKey) {
       setOverlay(null);
     }
     renderAll();
-    if (!state && events.length === 0) {
-      setHtml($('feed'), html`<li class="muted"><span></span><span>${replayNote || 'The log is not kept once a match is archived.'}</span></li>`);
-    }
+    if (!state && !log.length) log.note(replayNote || 'The log is not kept once a match is archived.');
+    reveal();
   }
 
   // ---------- game over: when a replay reaches the end, the final standings appear over the map
@@ -967,6 +999,7 @@ export function mountSpectate(root, matchKey) {
 
   async function startReplay() {
     let manifest;
+    renderReplayControls();   // the bar takes its place now, so nothing moves when the frames arrive
     // Older matches are re-simulated the first time anyone watches them, which can take a while.
     const slow = later(() => setOverlay('Preparing the replay…',
       'Matches played before replays were recorded are rebuilt the first time someone watches them. This can take a few seconds.'), 700);
@@ -974,6 +1007,7 @@ export function mountSpectate(root, matchKey) {
       manifest = await scope.wait(api(`/api/v1/matches/${matchId}/frames`));
     } catch (e) {
       replayNote = e.code === 'FRAMES_UNAVAILABLE' ? e.message : '';
+      for (const box of [$('replay'), $('fs-replay')]) box.hidden = true;
       return false;
     } finally {
       scope.clear(slow);
@@ -987,9 +1021,10 @@ export function mountSpectate(root, matchKey) {
     feed?.close();
     setHtml($('banner-slot'), html``);
     showMap(manifest.map);
-    fit();
     setOverlay(null);
     renderReplayControls();
+    log.load(manifest.events);
+    fit();
     if (!result) scope.wait(api(`/api/v1/matches/${matchId}/result`)).then((r) => { result = r; renderAll(); }, () => {});
     await seekReplay(0);
     playReplay(true);
@@ -1045,6 +1080,7 @@ export function mountSpectate(root, matchKey) {
     renderAll();
     refreshTooltip();
     updateReplayControls(false);
+    reveal();
     // Fetch the next chunk ahead of time.
     if (i + 1 < replay.m.chunkCount && t - i * replay.chunkTicks >= replay.chunkTicks / 2) chunk(i + 1).catch(() => {});
   }
@@ -1070,20 +1106,16 @@ export function mountSpectate(root, matchKey) {
 
   const replayMs = () => Math.max(16, 1000 / replay.speed) * (performance.now() < (replay.slowUntil ?? 0) ? 3 : 1);
 
-  /** The play-by-play up to the current tick (the newest 200). */
+  /** The play-by-play up to the current tick. */
   function replayFeed(t) {
-    if (replay.feedTick === t) return;
-    replay.feedTick = t;
-    events.length = 0;
-    eventKeys.clear();
-    const all = replay.m.events;
-    let n = 0;
-    while (n < all.length && all[n].tick <= t) n++;
-    addEvents(all.slice(Math.max(0, n - 200), n));
+    log.upTo(t);
+    if (!log.length) log.note(say('No kills, buildings or research yet.', 'No fights, buildings or classes yet.'));
   }
 
+  /** The replay bar; before the frames have loaded (replay is null) it stands in its place, doing nothing yet. */
   function renderReplayControls() {
-    const speedOptions = REPLAY_SPEEDS.map((x) => html`<option value="${x}" ${x === replay.speed ? html`selected` : ''}>${x} tick${x === 1 ? '' : 's'}/s</option>`);
+    const { speed = 8, last = 0 } = replay ?? {};
+    const speedOptions = REPLAY_SPEEDS.map((x) => html`<option value="${x}" ${x === speed ? html`selected` : ''}>${x} tick${x === 1 ? '' : 's'}/s</option>`);
     for (const box of [$('replay'), $('fs-replay')]) {
       box.hidden = false;
       setHtml(box, html`
@@ -1093,7 +1125,7 @@ export function mountSpectate(root, matchKey) {
         <button type="button" class="btn replay-play" data-act="play" aria-pressed="false">Play</button>
         <button type="button" class="btn ghost" data-act="fwd" aria-label="One tick forward" title="One tick forward (.)">+1</button>
         <button type="button" class="btn ghost" data-act="end" aria-label="Jump to the end" title="Jump to the end (End)">⏭</button>
-        <input type="range" class="replay-scrub" min="0" max="${replay.last}" step="1" value="0" aria-label="Replay position (tick)">
+        <input type="range" class="replay-scrub" min="0" max="${last}" step="1" value="0" aria-label="Replay position (tick)">
         <span class="replay-time small muted" aria-hidden="true"></span>
         <label class="small muted replay-speed-label">Speed
           <select class="replay-speed">${speedOptions}</select>
@@ -1103,15 +1135,17 @@ export function mountSpectate(root, matchKey) {
 
   function updateReplayControls(buffering) {
     if (!replay) return;
-    for (const box of [$('replay'), $('fs-replay')]) {
+    const say1 = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+    // The bar in the full-screen panel only while that panel is open.
+    for (const box of fsOpen('info-body') ? [$('fs-replay')] : isFull() ? [] : [$('replay')]) {
       const play = box.querySelector('[data-act="play"]');
       if (!play) continue;
-      play.textContent = replay.playing ? 'Pause' : replay.tick >= replay.last ? 'Replay' : 'Play';
+      say1(play, replay.playing ? 'Pause' : replay.tick >= replay.last ? 'Replay' : 'Play');
       play.setAttribute('aria-pressed', String(replay.playing));
       const scrub = box.querySelector('.replay-scrub');
       if (!(scrubbing && document.activeElement === scrub)) scrub.value = String(replay.tick);
       scrub.setAttribute('aria-valuetext', `Tick ${replay.tick} of ${replay.last}`);
-      box.querySelector('.replay-time').textContent = buffering ? 'Loading…' : `${fmt(replay.tick)} / ${fmt(replay.last)}`;
+      say1(box.querySelector('.replay-time'), buffering ? 'Loading…' : `${fmt(replay.tick)} / ${fmt(replay.last)}`);
     }
   }
 
@@ -1126,11 +1160,11 @@ export function mountSpectate(root, matchKey) {
   for (const box of [$('replay'), $('fs-replay')]) {
     box.addEventListener('click', (e) => replayAct(e.target.closest('button')?.dataset.act));
     box.addEventListener('input', (e) => {
-      if (e.target.matches('.replay-scrub')) { scrubbing = true; seekReplay(Number(e.target.value)); }
+      if (replay && e.target.matches('.replay-scrub')) { scrubbing = true; seekReplay(Number(e.target.value)); }
     });
     box.addEventListener('change', (e) => {
       if (e.target.matches('.replay-scrub')) scrubbing = false;
-      if (e.target.matches('.replay-speed')) {
+      if (replay && e.target.matches('.replay-speed')) {
         replay.speed = Number(e.target.value);
         root.querySelectorAll('.replay-speed').forEach((sel) => { sel.value = e.target.value; });
         if (replay.playing) playReplay(true);
@@ -1162,7 +1196,11 @@ export function mountSpectate(root, matchKey) {
   });
 
   start();
-  if (loadText('localStorage', 'netrts.view') === '3d') set3d(true);
+  later(reveal, 800);   // a slow server: show the page as it stands
+  // 3D is the viewer's own choice when they have made one; otherwise it is the default where it will run well.
+  const chosen = loadText('localStorage', 'netrts.view');
+  if (chosen === '3d') set3d(true);
+  else if (chosen !== '2d' && suits3d()) set3d(true, { remember: false, quiet: true });
   else {
     // Fetch the 3D view's code while the viewer watches in 2D, so pressing 3D doesn't wait on the network.
     const fetch3d = () => { if (scope.alive && !view3d) preload3d(); };
@@ -1176,42 +1214,4 @@ export function mountSpectate(root, matchKey) {
     if (document.fullscreenElement === frame) document.exitFullscreen().catch(() => {});
     view.destroy();
   };
-}
-
-function spaced(s) {
-  return String(s ?? '').replace(/([a-z])([A-Z0-9])/g, '$1 $2');
-}
-
-function legendItems() {
-  const shape = (type) => {
-    const svg = `<svg viewBox="0 0 14 14" aria-hidden="true"><path d="${svgPath(type)}"/></svg>`;
-    return svg;
-  };
-  const items = [
-    [unitName('Worker'), shape('Worker')],
-    [unitName('Soldier'), shape('Soldier')],
-    [unitName('Archer'), shape('Archer')],
-    [unitName('Scout'), shape('Scout')],
-    [unitName('Trebuchet'), shape('Trebuchet')],
-    ['Building', '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12"/></svg>'],
-    ['Under construction', '<svg viewBox="0 0 14 14" aria-hidden="true"><rect class="hollow" x="1.5" y="1.5" width="11" height="11"/><path class="hollow" d="M1.5 9.5l8-8M4.5 12.5l8-8"/></svg>'],
-    SNOW
-      ? ['Grubs', '<svg viewBox="0 0 14 14" aria-hidden="true"><path class="grub" d="M10.5 3.4A5 5 0 1 0 12 7"/></svg>']
-      : ['Ore', '<svg viewBox="0 0 14 14" aria-hidden="true"><path class="ore" d="M7 1l5 4.5-2 7.5H4L2 5.5z"/></svg>'],
-  ];
-  return { __html: items.map(([label, svg]) => `<li>${svg}${esc(label)}</li>`).join('') };
-}
-
-/** SVG path matching the canvas unit shapes (via a recording context). */
-function svgPath(type) {
-  let d = '';
-  const rec = {
-    moveTo: (x, y) => { d += `M${x.toFixed(2)} ${y.toFixed(2)}`; },
-    lineTo: (x, y) => { d += `L${x.toFixed(2)} ${y.toFixed(2)}`; },
-    closePath: () => { d += 'Z'; },
-    rect: (x, y, w, h) => { d += `M${x} ${y}h${w}v${h}h${-w}Z`; },
-    arc: (cx, cy, r) => { d += `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`; },
-  };
-  unitPath(rec, type, 7, 7, 6);
-  return d;
 }

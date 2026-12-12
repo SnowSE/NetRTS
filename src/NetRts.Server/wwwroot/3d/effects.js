@@ -6,6 +6,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const MAX_PARTICLES = 6000;
 
+/** A smoke gray somewhere between two darknesses, a little warm: a column in one flat gray reads as a blob. */
+const soot = (dark, light) => { const g = rand(dark, light); return [g, g * 0.95, g * 0.9]; };
+
 /** A pool of camera-facing soft sprites, updated on the CPU. */
 class ParticlePool {
   constructor(additive) {
@@ -24,6 +27,7 @@ class ParticlePool {
     this.rgb = new Float32Array(MAX_PARTICLES * 3);
     this.cool = new Float32Array(MAX_PARTICLES);   // fire cools from yellow to red to smoke
     this.seed = new Float32Array(MAX_PARTICLES);   // each puff's own shape and turn
+    this.floor = new Float32Array(MAX_PARTICLES);  // the ground under each puff, where it thins out instead of being cut off
     const geo = new THREE.BufferGeometry();
     this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.aCol = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
@@ -33,15 +37,18 @@ class ParticlePool {
     geo.setAttribute('psize', this.aSize);
     this.aSeed = new THREE.BufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('pseed', this.aSeed);
+    this.aFloor = new THREE.BufferAttribute(this.floor, 1).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('pfloor', this.aFloor);
     geo.setDrawRange(0, 0);
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 } },
+      uniforms: { uScale: { value: 600 }, uLight: { value: new THREE.Color(1, 1, 1) } },
       vertexShader: `
-        attribute vec4 pcolor; attribute float psize; attribute float pseed;
+        attribute vec4 pcolor; attribute float psize; attribute float pseed; attribute float pfloor;
         uniform float uScale;
-        varying vec4 vCol; varying float vSeed;
+        varying vec4 vCol; varying float vSeed; varying float vLift;
         void main() {
           vCol = pcolor; vSeed = pseed;
+          vLift = (position.y - pfloor) / max(0.001, psize * 0.5);   // the puff's middle above the ground, in its own radii
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp(psize * uScale / max(0.1, -mv.z), 0.0, 400.0);
@@ -55,7 +62,8 @@ class ParticlePool {
           float a = pow(1.0 - r, 1.6);
           gl_FragColor = vec4(vCol.rgb * a * vCol.a, 1.0);
         }` : `
-        varying vec4 vCol; varying float vSeed;
+        varying vec4 vCol; varying float vSeed; varying float vLift;
+        uniform vec3 uLight;
         float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vn(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -71,8 +79,10 @@ class ParticlePool {
           float r = dot(p, p) + (n - 0.5) * 0.6;
           if (r > 1.0) discard;
           float a = smoothstep(1.0, 0.2, r);
+          // Thin out toward the ground, so a puff sitting on it has no hard line where the ground cuts it.
+          a *= smoothstep(0.0, 0.7, vLift + 1.0 - 2.0 * gl_PointCoord.y);
           float light = mix(1.18, 0.7, gl_PointCoord.y) * (0.82 + n * 0.36);
-          gl_FragColor = vec4(vCol.rgb * light, vCol.a * a);
+          gl_FragColor = vec4(vCol.rgb * uLight * light, vCol.a * a);
         }`,
       transparent: true,
       depthWrite: false,
@@ -84,9 +94,10 @@ class ParticlePool {
     this.geo = geo;
   }
 
-  emit(x, y, z, vx, vy, vz, { life = 1, size = 0.1, grow = 0, color = [1, 1, 1], alpha = 1, gravity = 0, drag = 0, cool = 0 } = {}) {
+  emit(x, y, z, vx, vy, vz, { life = 1, size = 0.1, grow = 0, color = [1, 1, 1], alpha = 1, gravity = 0, drag = 0, cool = 0, floor = y - 0.1 } = {}) {
     if (this.n >= MAX_PARTICLES) return;
     const i = this.n++;
+    this.floor[i] = floor;
     this.pos.set([x, y, z], i * 3);
     this.vel.set([vx, vy, vz], i * 3);
     this.rgb.set(color, i * 3);
@@ -131,13 +142,14 @@ class ParticlePool {
     this.aCol.needsUpdate = true;
     this.aSize.needsUpdate = true;
     this.aSeed.needsUpdate = true;
+    this.aFloor.needsUpdate = true;
   }
 
   move(from, to) {
     for (const [arr, w] of [[this.pos, 3], [this.vel, 3], [this.rgb, 3], [this.col, 4]]) {
       for (let c = 0; c < w; c++) arr[to * w + c] = arr[from * w + c];
     }
-    for (const arr of [this.size, this.life, this.max, this.grow, this.size0, this.grav, this.drag, this.alpha0, this.cool, this.seed]) arr[to] = arr[from];
+    for (const arr of [this.size, this.life, this.max, this.grow, this.size0, this.grav, this.drag, this.alpha0, this.cool, this.seed, this.floor]) arr[to] = arr[from];
   }
 
   clear() { this.n = 0; this.geo.setDrawRange(0, 0); }
@@ -279,7 +291,7 @@ export class Effects {
     }
     for (let i = 0; i < 30 * s; i++) {
       this.soft.emit(p.x + rand(-0.3, 0.3), p.y + rand(0.1, 0.6), p.z + rand(-0.3, 0.3), rand(-0.8, 0.8), rand(0.3, 1.3), rand(-0.8, 0.8),
-        { life: rand(1.6, 3.2), size: rand(0.35, 0.6) * s, grow: 2.5, color: [0.16, 0.14, 0.13], alpha: 0.7, drag: 1.2 });
+        { life: rand(1.6, 3.2), size: rand(0.25, 0.42) * s, grow: 1.7, color: soot(0.16, 0.3), alpha: 0.6, drag: 1.2, floor: p.y });
     }
     const grays = [[0.3, 0.27, 0.23], [0.2, 0.18, 0.16], [0.26, 0.16, 0.09], teamRGB.map((c) => c * 0.6)];
     for (let i = 0; i < 26 * s; i++) {
@@ -437,7 +449,7 @@ export class Effects {
   burning(p, severity, dt) {
     if (Math.random() < dt * 14 * severity) {
       this.soft.emit(p.x + rand(-0.25, 0.25), p.y + rand(0.3, 0.7), p.z + rand(-0.25, 0.25), rand(-0.1, 0.1) + 0.12, rand(0.4, 0.8), rand(-0.1, 0.1),
-        { life: rand(1.8, 3.2), size: rand(0.18, 0.3), grow: 3, color: [0.18, 0.17, 0.17], alpha: 0.5 * severity + 0.15, drag: 0.4 });
+        { life: rand(1.8, 3.2), size: rand(0.14, 0.22), grow: 2.2, color: soot(0.18, 0.36), alpha: 0.45 * severity + 0.15, drag: 0.4 });
     }
     if (severity > 0.5 && Math.random() < dt * 30 * severity) {
       this.glow.emit(p.x + rand(-0.25, 0.25), p.y + rand(0.25, 0.6), p.z + rand(-0.25, 0.25), rand(-0.1, 0.1), rand(0.4, 1.0), rand(-0.1, 0.1),
@@ -551,7 +563,7 @@ export class Effects {
       while (e.acc >= 1) {
         e.acc -= 1;
         this.soft.emit(e.x + rand(-0.2, 0.2), e.y, e.z + rand(-0.2, 0.2), rand(-0.1, 0.1) + 0.15, rand(0.6, 1.1), rand(-0.1, 0.1),
-          { life: rand(2.5, 4), size: rand(0.25, 0.4), grow: 3.5, color: [0.13, 0.12, 0.12], alpha: 0.55, drag: 0.3 });
+          { life: rand(2.5, 4), size: rand(0.18, 0.28), grow: 2.4, color: soot(0.14, 0.34), alpha: 0.5, drag: 0.3, floor: e.y - 0.3 });
         if (Math.random() < 0.3) {
           this.glow.emit(e.x + rand(-0.2, 0.2), e.y - 0.15, e.z + rand(-0.2, 0.2), 0, rand(0.3, 0.7), 0,
             { life: rand(0.3, 0.6), size: rand(0.12, 0.2), color: [2.4, 1.6, 0.8], cool: 1.4 });
@@ -566,6 +578,12 @@ export class Effects {
     const s = heightPx / (2 * Math.tan((fovDeg * Math.PI) / 360));
     this.glow.material.uniforms.uScale.value = s;
     this.soft.material.uniforms.uScale.value = s;
+  }
+
+  /** Smoke and dust take the color of the day's light (a mood from atmosphere.js): warm at golden hour, flat and cool on a gray day. */
+  setLight(mood) {
+    const sky = new THREE.Color(mood.hemi[0]);
+    this.soft.material.uniforms.uLight.value.set(mood.sunColor).lerp(sky, 0.4).multiplyScalar(0.9 + 0.2 * mood.shadow);
   }
 
   /** Scrubbing the replay: forget everything in flight. */

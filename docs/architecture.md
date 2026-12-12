@@ -56,6 +56,12 @@ quickly (`tests/NetRts.Engine.Tests`), including full matches between the house 
   connection string is present (Aspire locally, Azure in production), SQLite otherwise. In Azure the
   server signs in to PostgreSQL with its managed identity, so there is no database password at all.
 - **Spectators** get a server-sent-events stream with one omniscient snapshot per tick.
+- **The website's files** are served twice over. The page (`index.html`) is always revalidated, and
+  outside Development it names its scripts and stylesheets under `/v/{version}/`, where `{version}` is
+  a hash of everything in `wwwroot` (`VersionedAssets`). Files at that address are marked immutable, so
+  a repeat visit fetches the page and nothing else; a deploy changes the version, so nobody is left on
+  stale JavaScript. A file asked for under any other version, or at its plain address (`/app.js`), is
+  served `no-cache` as before. Set `NetRts:VersionedAssets` to force it on or off.
 
 ## Scaling
 

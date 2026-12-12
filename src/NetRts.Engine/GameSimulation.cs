@@ -212,6 +212,9 @@ public sealed partial class GameSimulation
 
     public bool IsEliminated(int slot) => _players[slot].Eliminated;
 
+    /// <summary>How many players are out of the match.</summary>
+    public int EliminatedCount => _players.Count(p => p.Eliminated);
+
     public int QueueSize(int slot) => _players[slot].CommandQueue.Count;
 
     /// <summary>Validates and queues commands for execution on upcoming ticks.</summary>

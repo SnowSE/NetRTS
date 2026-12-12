@@ -341,7 +341,7 @@ public static class MatchEndpoints
         matches.MapGet("/{matchId:guid}/spectate/stream", SpectateStream)
             .Produces(200, contentType: "text/event-stream")
             .ProducesErrors()
-            .WithSummary("Server-sent events: one spectator snapshot per tick until the match ends.");
+            .WithSummary("Server-sent events: one spectator snapshot per tick until the match ends (gzip if the client accepts it). Add ?fog=true for what each player can see.");
 
         // Running a league match: admins, and the league runners they pick (who's done what is logged).
         var league = app.MapGroup("/api/v1/admin/matches").WithTags("Admin").RequireAuthorization(Accounts.LeagueRunnerPolicy)
@@ -486,26 +486,35 @@ public static class MatchEndpoints
         context.Response.Headers.ContentType = "text/event-stream";
         context.Response.Headers.CacheControl = "no-cache";
         context.Response.Headers["X-Accel-Buffering"] = "no";
+        // A frame of a big match is hundreds of kilobytes of JSON and a few of gzip. Each tick's frame is
+        // serialized and deflated once (SpectatorFrame) and those bytes go to everyone watching.
+        var gzip = SpectatorStreamWriter.AcceptsGzip(context.Request);
+        context.Response.Headers.Vary = "Accept-Encoding";
+        if (gzip)
+        {
+            context.Response.Headers.ContentEncoding = "gzip";
+        }
 
+        var writer = new SpectatorStreamWriter(context.Response.Body, gzip);
         var lastTick = -1;
         (int, bool) lastSpeed = default;
         (MatchStatus, int) lastStanding = default;
         while (!ct.IsCancellationRequested)
         {
             var next = host.NextTick;
-            var view = host.GetSpectatorView(lastTick < 0 ? null : lastTick, fog ?? false);
+            var frame = host.GetSpectatorFrame(lastTick < 0 ? null : lastTick, fog ?? false);
             // A new tick, a speed change or pause, or a surrender between ticks (the match over, or one player
             // out), which other spectators should see straight away.
-            var standing = view is null ? default : (view.Status, view.Players.Count(p => p.Eliminated));
-            if (view is not null && (view.Tick != lastTick || (view.TickIntervalMs, view.Paused) != lastSpeed || standing != lastStanding))
+            var standing = frame is null ? default : (frame.Status, frame.Eliminated);
+            if (frame is not null && (frame.Tick != lastTick || (frame.TickIntervalMs, frame.Paused) != lastSpeed || standing != lastStanding))
             {
-                lastSpeed = (view.TickIntervalMs, view.Paused);
+                lastSpeed = (frame.TickIntervalMs, frame.Paused);
                 lastStanding = standing;
-                await context.Response.WriteAsync($"data: {JsonSerializer.Serialize(view, NetRtsClient.JsonOptions)}\n\n", ct);
-                await context.Response.Body.FlushAsync(ct);
-                lastTick = view.Tick;
-                if (view.Status == MatchStatus.Completed)
+                await writer.WriteAsync(frame, ct);
+                lastTick = frame.Tick;
+                if (frame.Status == MatchStatus.Completed)
                 {
+                    await writer.FinishAsync(ct);
                     return;
                 }
             }
@@ -516,8 +525,7 @@ public static class MatchEndpoints
             }
             catch (TimeoutException)
             {
-                await context.Response.WriteAsync(": keep-alive\n\n", ct);
-                await context.Response.Body.FlushAsync(ct);
+                await writer.WriteAsync(SpectatorFrame.KeepAlive, ct);
             }
         }
     }

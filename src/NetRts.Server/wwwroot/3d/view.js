@@ -5,9 +5,9 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Terrain } from './terrain.js';
 import { buildModels } from './models.js';
-import { entityMaterial, entityDepthMaterial } from './material.js';
+import { entityMaterial, entityDepthMaterial, NO_CUT } from './material.js';
 import { formicSlots, formicUnits } from './formics.js';
-import { siegePose, muzzleOf } from './siege.js';
+import { muzzleOf } from './siege.js';
 import { Effects } from './effects.js';
 import { CameraRig, ZOOM_KEYS, ZOOM_STEP } from './camera.js';
 import { clamp } from './noise.js';
@@ -16,19 +16,18 @@ import { Commentary } from './commentary.js';
 import { drawTowerShot } from './towers.js';
 import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
 import { fortifyLevels, footprint, pushFortify } from './fortify.js';
-import { winnerSlot, dance } from './celebrate.js';
 import { applyMood, moodFor } from './atmosphere.js';
 import { buildComposer, warmUp } from './post.js';
-import { FramePace, LEVELS } from './pace.js';
-import { UnitIcons, iconShape } from './icons.js';
+import { FramePace, LEVELS, weakDevice } from './pace.js';
+import { UnitIcons } from './icons.js';
 import { teamOf, teamRGB } from './team.js';
 import { updateNameTags, updateWorkTags, declutter, landmarkTag } from './labels.js';
+import { TeamRings, HealthBars } from './unitmarks.js';
+import { directorSpot } from './director.js';
+import { enemyFinder, unitRecord, updateUnits } from './unitframe.js';
 
 const QUALITY_KEY = 'netrts.3d.quality';
-const NO_CUT = 99;
-const SHIELD_BLUE = new THREE.Color('#2f6bff');
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const smooth = (t) => t * t * (3 - 2 * t);
 
 /** An instanced mesh with the per-instance attributes the entity material reads, growing as needed. */
 class Instances {
@@ -83,48 +82,6 @@ class Instances {
   dispose() { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.dispose(); }
 }
 
-/** Health bars: camera-facing quads, one instance per damaged unit or building. */
-function healthBars(cap) {
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
-  geo.setIndex([0, 1, 2, 0, 2, 3]);
-  const pos = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
-  const data = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('iPos', pos);
-  geo.setAttribute('iData', data);   // fraction, width, opacity
-  geo.instanceCount = 0;
-  const mat = new THREE.ShaderMaterial({
-    vertexShader: `
-      attribute vec3 iPos; attribute vec3 iData;
-      varying vec2 vUv; varying vec3 vData;
-      void main() {
-        vUv = uv; vData = iData;
-        vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-        vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-        vec3 p = iPos + right * position.x * iData.y + up * position.y * 0.045;
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-      }`,
-    fragmentShader: `
-      varying vec2 vUv; varying vec3 vData;
-      void main() {
-        float px = 0.06;
-        vec2 e = min(vUv, 1.0 - vUv);
-        if (e.y < 0.18 || e.x < px * 0.12) { gl_FragColor = vec4(0.05, 0.06, 0.07, 0.85 * vData.z); return; }
-        float f = vData.x;
-        vec3 good = vec3(0.37, 0.86, 0.55), mid = vec3(1.0, 0.8, 0.25), bad = vec3(1.0, 0.3, 0.25);
-        vec3 c = f > 0.5 ? mix(mid, good, (f - 0.5) * 2.0) : mix(bad, mid, f * 2.0);
-        gl_FragColor = vUv.x <= f ? vec4(c * 1.4, vData.z) : vec4(0.12, 0.13, 0.15, 0.7 * vData.z);
-      }`,
-    transparent: true,
-    depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 10;
-  return { mesh, pos, data, cap, n: 0 };
-}
-
 export class View3D {
   /**
    * container: the element to fill. Options: badger (Snow College theme), names (slot -> name).
@@ -153,6 +110,7 @@ export class View3D {
     this.state = null;
     this.vision = null;
     this.units = new Map();      // id -> animated unit
+    this.positions = new Map();  // id -> where each living unit is in the frame being drawn (unitframe.js)
     this.buildings = new Map();  // id -> building record
     this.corpses = [];
     this.ruins = [];             // buildings coming down (updateRuins)
@@ -174,9 +132,11 @@ export class View3D {
     // The level of detail (pace.js): Auto, unless the viewer picked a level. Auto starts a weak computer
     // near the bottom of the ladder and anything else in the middle, and climbs from there if it copes.
     const level = [fixedQuality, this.storedQuality()].find((l) => LEVELS[l]) ?? 'auto';
-    this.pace = new FramePace(this, level, guessQuality(renderer) === 'low' ? 1 : 3);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.95;
+    this.pace = new FramePace(this, level, weakDevice(renderer.getContext()) ? 1 : 3);
+    // Khronos neutral: it keeps team colors, brick and roofs the colors they were painted, where ACES
+    // pulled everything toward gray-green.
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -266,6 +226,7 @@ export class View3D {
     this.scene.fog.far = span * this.mood.fogFar;
     this.effects?.dispose();
     this.effects = new Effects(this.scene, this.terrain);
+    this.effects.setLight(this.mood);
     this.effects.onSound = (kind, p) => this.sound(kind, p);
     this.rig?.dispose();
     this.rig = new CameraRig(this.camera, this.renderer.domElement, this.terrain);
@@ -274,6 +235,7 @@ export class View3D {
     this.rig.onHover = (x, y) => this.hover(x, y);
     this.buildLayers();
     this.units.clear();
+    this.positions.clear();
     this.buildings.clear();
     this.corpses.length = 0;
     this.buildPost();
@@ -281,7 +243,7 @@ export class View3D {
     // Compile the scene's shaders in the background (where the browser can), so the page stays
     // responsive; nothing is drawn until they're ready, which would otherwise compile them on the spot.
     this.ready = false;
-    const done = () => { if (this.terrain && this.alive) { warmUp(this.composer); this.ready = true; this.onReady?.(); } };
+    const done = () => { if (this.terrain && this.alive) { warmUp(this.post); this.ready = true; this.onReady?.(); } };
     if (this.manual) done();
     else {
       const compiling = this.renderer.compileAsync(this.scene, this.camera).then(done, done);
@@ -294,8 +256,8 @@ export class View3D {
     for (const l of [...this.bLayers?.values() || [], ...this.uLayers?.values() || []]) l.dispose();
     this.bLayers = new Map();    // building model key -> Instances, made when a model first appears
     this.uLayers = new Map();    // unit model -> Instances, likewise (unitLayer)
-    if (this.rings) { this.scene.remove(this.rings); this.rings.dispose(); }
-    if (this.bars) this.scene.remove(this.bars.mesh);
+    this.rings?.dispose();
+    this.bars?.dispose();
     for (const l of this.labelObjs?.values() || []) { l.removeFromParent(); }
     for (const l of this.workObjs?.values() || []) { l.removeFromParent(); }
     const L = {};
@@ -309,16 +271,7 @@ export class View3D {
     for (const k of ['nugget', 'deposit']) L[k].mesh.castShadow = k === 'deposit';
     this.layers = L;
 
-    // Team rings under every unit.
-    const ringGeo = new THREE.RingGeometry(0.15, 0.2, 24).rotateX(-Math.PI / 2);
-    this.rings = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({
-      transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, toneMapped: false,
-    }), 1024);
-    this.rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(1024 * 3), 3);
-    this.rings.frustumCulled = false;
-    this.rings.count = 0;
-    this.rings.renderOrder = 1;
-    this.scene.add(this.rings);
+    this.rings = new TeamRings(this.scene);   // under every unit
 
     // The followed unit's marker.
     if (!this.marker) {
@@ -331,8 +284,7 @@ export class View3D {
 
     this.icons?.dispose();
     this.icons = new UnitIcons(this.scene);
-    this.bars = healthBars(1024);
-    this.scene.add(this.bars.mesh);
+    this.bars = new HealthBars(this.scene);
     this.labelObjs = new Map();
     this.workObjs = new Map();   // building id -> its "working on" tag
   }
@@ -365,8 +317,7 @@ export class View3D {
   /** Stand on the pacer's rung: switch passes, size buffers and thin the grass. Nothing here compiles. */
   applyDetail() {
     const r = this.pace.settings, post = this.post;
-    const grass = this.terrain?.grass;
-    if (grass) grass.count = Math.round(grass.userData.total * r.grass);
+    this.terrain?.grass.setShare(r.grass);
     if (this.sun.shadow.mapSize.x !== r.shadow) { this.sun.shadow.mapSize.set(r.shadow, r.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     this.renderer.shadowMap.needsUpdate = true;
     let resize = this.renderer.getPixelRatio() !== this.pixelRatio();
@@ -498,7 +449,7 @@ export class View3D {
       const w = where.get(u.id);
       let a = this.units.get(u.id);
       if (!a) {
-        a = { id: u.id, path: [], yaw: (u.owner * 1.7) % (Math.PI * 2), hitT: -1e9, strikeT: -1e9, bornT: step ? now : -Infinity };
+        a = unitRecord(u, step ? now : -Infinity);
         this.units.set(u.id, a);
         q(() => this.effects.spawn(this.ground(w.x, w.z), teamRGB(u.owner)));
       } else if (fx && u.hp < a.u.hp) {
@@ -517,7 +468,7 @@ export class View3D {
     }
     for (const [id, a] of this.units) {
       if (seen.has(id) || a.deathT != null) continue;
-      if (jump) { this.units.delete(id); continue; }
+      if (jump) { this.units.delete(id); this.positions.delete(id); continue; }
       // It falls when the picture reaches this tick (see updateUnits).
       a.deathT = now;
       a.deathFx = fx;
@@ -561,6 +512,7 @@ export class View3D {
     const strike = (targetId) => (attackers.get(targetId) || []).length;
 
     // What each fighter is hitting: its target, or, attack-moving, the nearest enemy within reach.
+    const nearestEnemy = enemyFinder(s.units);
     for (const u of s.units) {
       const a = this.units.get(u.id);
       if (u.activity !== 'Attacking') { a.tgt = null; continue; }
@@ -573,12 +525,8 @@ export class View3D {
       // Frames don't always name the target while a unit is attack-moving, and a crowd stacked on one
       // tile beside a building fights from a little further back, so look a tile beyond reach.
       const reach = (u.type === 'Archer' ? 4 : u.type === 'Trebuchet' ? 7 : 1) + 1;
-      let best = null, bd = Infinity;
-      for (const o of s.units) {
-        if (o.owner === u.owner) continue;
-        const d = Math.max(Math.abs(o.x - u.x), Math.abs(o.y - u.y));
-        if (d <= reach && d < bd) { bd = d; best = { id: o.id, unit: true }; }
-      }
+      const foe = nearestEnemy(u, reach);
+      let best = foe && { id: foe.unit.id, unit: true }, bd = foe ? foe.d : Infinity;
       for (const b of s.buildings) {
         if (b.owner === u.owner) continue;
         const d = Math.max(Math.abs(b.x - u.x), Math.abs(b.y - u.y));
@@ -678,35 +626,6 @@ export class View3D {
 
   ground(x, z) { return new THREE.Vector3(x, this.terrain.heightAt(x, z), z); }
 
-  /**
-   * Where a unit is at render time rt: a Hermite curve through its recent positions with Catmull-Rom
-   * tangents, so it eases into a move, flows through turns and eases out at the end. Also returns the
-   * velocity, in tiles per millisecond.
-   */
-  unitPos(a, rt) {
-    const P = a.path, n = P.length;
-    const last = P[n - 1];
-    if (n === 1 || rt >= last.t) return { x: last.x, z: last.z, vx: 0, vz: 0 };
-    if (rt <= P[0].t) return { x: P[0].x, z: P[0].z, vx: 0, vz: 0 };
-    let i = n - 2;
-    while (i > 0 && P[i].t > rt) i--;
-    const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2;
-    const span = Math.max(1, p2.t - p1.t), u = (rt - p1.t) / span;
-    const d01 = p0 === p1 ? span : Math.max(1, p1.t - p0.t), d23 = p3 === p2 ? span : Math.max(1, p3.t - p2.t);
-    const k1 = span / (span + d01), k2 = span / (span + d23);
-    const m1x = (p2.x - p0.x) * k1, m1z = (p2.z - p0.z) * k1;
-    const m2x = (p3.x - p1.x) * k2, m2z = (p3.z - p1.z) * k2;
-    const u2 = u * u, u3 = u2 * u;
-    const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
-    const d00 = 6 * u2 - 6 * u, d10 = 3 * u2 - 4 * u + 1, d01b = -6 * u2 + 6 * u, d11 = 3 * u2 - 2 * u;
-    return {
-      x: h00 * p1.x + h10 * m1x + h01 * p2.x + h11 * m2x,
-      z: h00 * p1.z + h10 * m1z + h01 * p2.z + h11 * m2z,
-      vx: (d00 * p1.x + d10 * m1x + d01b * p2.x + d11 * m2x) / span,
-      vz: (d00 * p1.z + d10 * m1z + d01b * p2.z + d11 * m2z) / span,
-    };
-  }
-
   // ---------------------------------------------------------------- per frame
 
   /** The view's clock in milliseconds: the wall clock, or whatever the caller set in manual mode. */
@@ -763,11 +682,12 @@ export class View3D {
     }
     if (!this.manual) this.rig.update(dt, this.effects.shake);
     this.readability();
-    this.updateUnits(now, gameDt);
+    updateUnits(this, now, gameDt);
     this.updateShells(now);
     this.updateBuildings(now, gameDt);
     this.effects.update(gameDt);
     this.terrain.marks.update(dt);
+    this.terrain.grass.update(this.camera);
     this.updateSun();
     this.terrain.uniforms.uTime.value += dt;
     if ((this.shadowAt = (this.shadowAt ?? 0) + 1) % this.pace.settings.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true;
@@ -833,313 +753,6 @@ export class View3D {
     return this.visRows[y]?.[x] !== '0';
   }
 
-  updateUnits(now, dt) {
-    const L = this.layers;
-    for (const l of this.uLayers.values()) l.begin();
-    L.nugget.begin();
-    L.shield.begin();
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const ringCol = new THREE.Color();
-    let ri = 0;
-    const bars = this.bars;
-    bars.n = 0;
-    const camPos = this.camera.position;
-    const k = 1 - Math.exp(-12 * dt);
-    const rt = now - this.lag;   // the moment the picture is showing
-    const positions = new Map();
-    const winner = winnerSlot(this.state);
-    for (const [id, a] of this.units) {
-      // A unit missing from the newest frame falls once the picture reaches that frame.
-      if (a.deathT != null && rt >= a.deathT) {
-        this.units.delete(id);
-        const p = this.unitPos(a, rt);
-        if (a.deathFx) {
-          if (this.unitDef(a.u).vehicle) this.effects.explosion(this.ground(p.x, p.z), teamRGB(a.u.owner), false);
-          else this.effects.death(this.ground(p.x, p.z), teamRGB(a.u.owner));
-          const from = a.hitFrom && positions.get(a.hitFrom.id);
-          this.corpses.push({ a, x: p.x, z: p.z, t0: now, away: from ? Math.atan2(p.x - from.x, p.z - from.z) : a.yaw + Math.PI });
-        }
-        if (this.followed === id) this.followedLost = { x: p.x, z: p.z, t: now };
-        continue;
-      }
-      const p = this.unitPos(a, rt);
-      positions.set(id, p);
-      // Feet wear paths into the ground (groundmarks.js); a siege engine's wheels more so.
-      if (a.markX != null && dt > 0 && rt >= a.bornT) this.terrain.marks.walk(a.markX, a.markZ, p.x, p.z, this.unitDef(a.u).vehicle ? 2.5 : 1, dt);
-      a.markX = p.x; a.markZ = p.z;
-    }
-    this.positions = positions;
-
-    for (const a of this.units.values()) {
-      const u = a.u;
-      if (rt < a.bornT) continue;   // trained, but the picture hasn't got there yet
-      if (this.vision != null && u.owner !== this.vision && !this.visibleTo(u.x, u.y)) continue;
-      const p = positions.get(a.id);
-      const speed = Math.hypot(p.vx, p.vz) * 1000 * this.timeScale;   // tiles per second, as seen on screen
-      const moving = speed > 0.35;
-      const working = !moving && (u.activity === 'Gathering' || u.activity === 'Building');
-      const carrying = u.carrying > 0;
-      const def = this.unitDef(u), vehicle = def.vehicle;
-
-      // What a fighter is hitting, where it is right now (it may be moving too).
-      let tp = null;
-      if (u.activity === 'Attacking' && a.tgt) {
-        const tu = a.tgt.unit && positions.get(a.tgt.id);
-        tp = tu ? { x: tu.x, z: tu.z, h: 0.45 * this.unitScale } : { x: a.tgt.x, z: a.tgt.z, h: a.tgt.h };
-      }
-
-      // Face where we're going, or what we're working on or hitting; glance about when idle.
-      let want = a.yaw;
-      if (moving) want = Math.atan2(p.vx, p.vz);
-      else if (vehicle && a.aim && now < a.aim.until + 400) {
-        // A siege engine turns to face the tile it's about to shell.
-        if (Math.hypot(a.aim.x - p.x, a.aim.z - p.z) > 0.05) want = Math.atan2(a.aim.x - p.x, a.aim.z - p.z);
-      } else if (tp) {
-        if (Math.hypot(tp.x - p.x, tp.z - p.z) > 0.05) want = Math.atan2(tp.x - p.x, tp.z - p.z);
-      } else if (u.targetId != null && working) {
-        const tb = this.buildings.get(u.targetId)?.b;
-        const tr = this.state.resources.find((r) => r.id === u.targetId);
-        const tx = tb ? tb.x + 0.5 : tr ? tr.x + 0.5 : null;
-        const tz = tb ? tb.y + 0.5 : tr ? tr.y + 0.5 : null;
-        if (tx != null && Math.hypot(tx - p.x, tz - p.z) > 0.05) want = Math.atan2(tx - p.x, tz - p.z);
-      }
-      const turn = Math.atan2(Math.sin(want - a.yaw), Math.cos(want - a.yaw));
-      a.yaw += turn * k;
-      const idle = !moving && !working && u.activity !== 'Attacking';
-      a.idleT = idle ? (a.idleT ?? 0) + dt : 0;
-      const look = a.idleT > 1.5 ? Math.sin(now * 0.0006 + a.id * 2.1) * 0.5 * Math.min(1, (a.idleT - 1.5) / 1.5) : 0;
-
-      const phase = now * 0.001 + a.id * 0.37;
-      let y = this.terrain.heightAt(p.x, p.z), pitch = 0, roll = 0, fwd = 0, side = 0, squash = 1;
-      let legGoal = 0, armGoal = 0, rate = 4, chop = -1;   // chop: 0..1 arms raised overhead, -1 = not chopping
-      let pull = 0;                                        // archer: how far the bowstring is drawn
-      const fighting = u.activity === 'Attacking' && !moving && tp;
-
-      if (vehicle) {
-        // Siege engines roll rather than walk: no stride, only a low rumble and a lean into turns on the
-        // move, and a lurch when they fire (the shot itself is flown by updateShells).
-        if (moving) {
-          a.rumble = (a.rumble ?? 0) + dt * (8 + speed * 10);
-          y += Math.abs(Math.sin(a.rumble)) * 0.005 * this.unitScale;
-          pitch = Math.sin(a.rumble * 0.37) * 0.012;
-          roll = -clamp(turn * 0.12, -0.08, 0.08);
-        }
-        const since = now - (a.fireT ?? -1e9);
-        if (since >= 0 && since < 600) {
-          const kick = Math.sin(Math.min(1, since / 120) * Math.PI / 2) * Math.exp(-since / 220);
-          fwd = -kick * 0.035 * this.unitScale;
-          pitch -= kick * 0.07;
-        }
-      } else if (moving) {
-        // A proper walk: legs and arms swing in opposition, the body bobs on every step and sways at the
-        // hips, leaning into the pace and banking into turns. The stride quickens with speed so feet
-        // keep up with the ground; scouts' mounts gallop. Loads make for a heavier, shorter gait.
-        const w = a.walk ?? 0;
-        const scout = u.type === 'Scout';
-        y += Math.abs(Math.sin(w)) * (scout ? 0.05 : carrying ? 0.028 : 0.04) * this.unitScale;
-        squash = 1 - Math.abs(Math.cos(w)) * 0.03;
-        pitch = scout ? Math.sin(w * 2) * 0.1 + 0.05 : clamp(0.06 + speed * 0.04, 0, 0.18) + (carrying ? 0.1 : 0);
-        roll = Math.sin(w) * (scout ? 0.03 : 0.06) - clamp(turn * 0.25, -0.18, 0.18);
-        side = Math.sin(w) * 0.008 * this.unitScale;
-        legGoal = scout ? 0.9 : carrying ? 0.7 : 0.95;
-        armGoal = carrying ? 0.2 : 0.75;
-        rate = clamp(speed * (scout ? 5 : 7), 7, scout ? 40 : 34);
-      } else if (working) {
-        // Pickaxe or hammer: a slow wind-up, a fast blow, a beat of rest; dirt and chips fly on the blow.
-        const period = u.activity === 'Building' ? 0.48 : 0.9;
-        a.work = (a.work ?? Math.random()) + dt / period;
-        const c = a.work % 1;
-        if (c < 0.6) chop = smooth(c / 0.6);
-        else if (c < 0.72) chop = 1 - (c - 0.6) / 0.12;
-        else chop = 0;
-        pitch = 0.08 + chop * -0.12 + (c >= 0.6 && c < 0.8 ? 0.22 : 0);
-        y += c >= 0.7 && c < 0.78 ? -0.008 : 0;
-        if (Math.floor(a.work - 0.72) > (a.lastBlow ?? -1e9)) {
-          a.lastBlow = Math.floor(a.work - 0.72);
-          const tip = { x: p.x + Math.sin(a.yaw) * 0.22, y: y + 0.02, z: p.z + Math.cos(a.yaw) * 0.22 };
-          this.sound(u.activity === 'Gathering' ? 'mine' : 'hammer', tip, 0.5);
-          if (u.activity === 'Gathering') {
-            this.effects.dust(tip, 2, [0.58, 0.47, 0.33], 0.35);
-            this.effects.spark(tip, 3, this.badger ? [1.6, 1.5, 1.2] : [2.2, 1.7, 0.6]);
-          } else {
-            this.effects.dust(tip, 1, [0.68, 0.6, 0.5], 0.3);
-            if (Math.random() < 0.5) this.effects.spark(tip, 2);
-          }
-        }
-      } else if (fighting) {
-        // Fighting: a steady rhythm of blows at the unit's own attack rate (never so fast you can't
-        // follow it). Melee units wind up, lunge and hack, with sparks where the blow lands; archers
-        // draw, loose an arrow and recover; scouts' mounts rear while the rider cuts down.
-        const archer = u.type === 'Archer';
-        const cooldown = archer ? 2 : 1;
-        const period = Math.max(archer ? 1.0 : 0.62, (cooldown * this.interval) / 1000);
-        if (a.atk == null) { a.atk = (a.id * 0.618) % 1; a.lastAtk = Math.floor(a.atk - 0.5); }
-        a.atk += dt / period;
-        const c = a.atk % 1;
-        // Between blows, weight shifts from foot to foot.
-        side = Math.sin(phase * 3.2) * 0.01 * this.unitScale;
-        roll = Math.sin(phase * 3.2) * 0.04;
-        armGoal = 0.15;
-        rate = 5;
-        if (archer) {
-          // Nock (a beat after the last shot), draw the string back to the cheek, hold, loose.
-          pull = c < 0.12 ? 0 : c < 0.45 ? smooth((c - 0.12) / 0.33) : c < 0.5 ? 1 : 0;
-          pitch -= pull * 0.06;
-          fwd = (c > 0.5 && c < 0.65 ? -Math.sin(((c - 0.5) / 0.15) * Math.PI) * 0.02 : 0) * this.unitScale;   // recoil
-        } else if (u.type === 'Scout') {
-          const rear = c < 0.55 ? Math.sin((c / 0.55) * Math.PI) : 0;
-          pitch -= rear * 0.38;
-          fwd = rear * 0.05 * this.unitScale;
-          y += rear * 0.03;
-        } else {
-          chop = c < 0.38 ? smooth(c / 0.38) : c < 0.5 ? 1 - (c - 0.38) / 0.12 : 0;
-          const lunge = c < 0.38 ? -0.3 * smooth(c / 0.38) : c < 0.75 ? Math.sin(((c - 0.38) / 0.37) * Math.PI) : 0;
-          fwd = lunge * 0.1 * this.unitScale;
-          pitch += lunge * 0.3;
-          squash = 1 - Math.max(0, lunge) * 0.04;
-        }
-        const blow = Math.floor(a.atk - 0.5);
-        if (blow > a.lastAtk) {
-          a.lastAtk = blow;
-          if (archer) {
-            // The arrow leaves from the drawn bow, out in front of the archer.
-            const s = this.unitScale, sy = Math.sin(a.yaw), cy = Math.cos(a.yaw);
-            const lx = -0.1 * s, lz = 0.3 * s;
-            const from = new THREE.Vector3(p.x + cy * lx + sy * lz, y + 0.29 * s, p.z - sy * lx + cy * lz);
-            const to = new THREE.Vector3(tp.x, this.terrain.heightAt(tp.x, tp.z) + tp.h * 0.6, tp.z);
-            this.effects.arrow(from, to, clamp(Math.hypot(tp.x - p.x, tp.z - p.z) * 0.09, 0.2, 0.55), s * this.arrowScale);
-          } else {
-            const at = new THREE.Vector3(p.x, y + 0.25 * this.unitScale, p.z)
-              .lerp(new THREE.Vector3(tp.x, this.terrain.heightAt(tp.x, tp.z) + tp.h * 0.5, tp.z), 0.6);
-            if (a.tgt.unit) { this.effects.spark(at, 7, undefined, this.unitScale); this.sound('sword', at); }
-            else {
-              this.effects.chip(at, this.unitScale);
-              const rec = this.buildings.get(a.tgt.id);
-              if (rec) rec.hitT = now;   // the wall flashes and shudders
-            }
-          }
-        }
-      } else if (u.activity === 'Attacking') {
-        // Waiting for a target in reach: a fighter's stance.
-        side = Math.sin(phase * 3.2) * 0.012;
-        roll = Math.sin(phase * 3.2) * 0.04;
-        armGoal = 0.18;
-        rate = 5;
-        squash = 1 - Math.abs(Math.sin(phase * 3.2)) * 0.02;
-      } else {
-        squash = 1 + Math.sin(phase * 2.4) * 0.015;   // breathing
-      }
-
-      // The match is won: the winner's side dances (celebrate.js).
-      const dancing = winner != null && u.owner === winner;
-      if (dancing) {
-        const d = dance(now, a.id);
-        y += d.hop * 0.12 * this.unitScale;
-        pitch = 0;
-        if (!vehicle) { chop = d.arms; legGoal = 0; }
-      }
-
-      // Taking a hit: a flash and a stagger away from whoever landed it.
-      const sinceHit = now - a.hitT;
-      if (sinceHit >= 0 && sinceHit < 220) {
-        const s = Math.sin((sinceHit / 220) * Math.PI);
-        const from = a.hitFrom && positions.get(a.hitFrom.id);
-        const away = from ? Math.atan2(p.x - from.x, p.z - from.z) : a.yaw + Math.PI;
-        p.kx = Math.sin(away) * s * 0.06;
-        p.kz = Math.cos(away) * s * 0.06;
-        pitch -= s * 0.18;
-      }
-      const flash = Math.max(0, 1 - Math.abs(now - a.hitT) / 160);
-      const born = a.bornT === -Infinity ? 1 : Math.min(1, (rt - a.bornT) / 350);
-      const serum = u.effects?.includes('serum');
-      const s = (def.scale || 1) * a.scale * this.unitScale * this.farScale * (0.4 + 0.6 * born) * (serum ? 1.5 : 1);
-      const yaw = a.yaw + look;
-      v.set(p.x + Math.sin(yaw) * fwd + Math.cos(yaw) * side + (p.kx || 0), y, p.z + Math.cos(yaw) * fwd - Math.sin(yaw) * side + (p.kz || 0));
-      e.set(pitch, yaw, roll);
-      sc.set(s, s * squash, s);
-      m.compose(v, q.setFromEuler(e), sc);
-
-      // Limbs: stride, sway, or both arms chopping together (a negative arm swing tells the shader so).
-      a.leg = (a.leg ?? 0) + (legGoal - (a.leg ?? 0)) * k;
-      // Archers in a fight raise the bow and keep it up between shots; both arms come up to aim.
-      if (u.type === 'Archer') {
-        a.raise = (a.raise ?? 0) + ((fighting ? 1 : 0) - (a.raise ?? 0)) * (1 - Math.exp(-8 * dt));
-        if (a.raise > 0.02) chop = Math.max(chop, a.raise);
-      }
-      const draw = u.type === 'Archer' ? [a.raise ?? 0, pull] : vehicle ? siegePose(def, now - (a.fireT ?? -1e9), this.interval) : null;
-      if (chop >= 0) {
-        a.arm = 0;
-        const reachUp = u.type === 'Archer' && !dancing ? -1.45 : -2.1;   // arms out level to aim, or overhead to chop (or cheer)
-        this.unitLayer(def).push(m, teamOf(u.owner), flash, NO_CUT, [Math.asin(clamp(chop * 2 - 1, -1, 1)), a.leg, reachUp], draw);
-      } else {
-        a.arm = (a.arm ?? 0) + (armGoal - (a.arm ?? 0)) * k;
-        a.walk = (a.walk ?? a.id) + dt * rate;
-        this.unitLayer(def).push(m, teamOf(u.owner), flash, NO_CUT, [a.walk, a.leg, a.arm], draw);
-      }
-      if (serum) L.shield.push(m, teamOf(u.owner), flash);
-      if (carrying) {
-        const back = 0.11 * s;
-        const bob = moving ? Math.abs(Math.sin(a.walk ?? 0)) * 0.015 : 0;
-        v.set(v.x - Math.sin(yaw) * back, y + 0.33 * s + bob, v.z - Math.cos(yaw) * back);
-        m.compose(v, q, sc.set(s, s, s));
-        L.nugget.push(m, teamOf(u.owner));
-      }
-      if (ri < this.rings.instanceMatrix.count) {
-        // Highlighted units (promo call-outs) get a bright, pulsing ring.
-        const hl = this.highlight?.has(a.id) || serum;
-        const rs = hl ? s * (1.3 + Math.sin(now * 0.008) * 0.15) : s;
-        m.compose(v.set(p.x, this.terrain.heightAt(p.x, p.z) + 0.02, p.z), q.identity(), sc.set(rs, 1, rs));
-        this.rings.setMatrixAt(ri, m);
-        this.rings.setColorAt(ri, (serum ? ringCol.copy(SHIELD_BLUE) : ringCol.copy(teamOf(u.owner))).multiplyScalar(hl ? 1.8 : 1));
-        ri++;
-      }
-      this.icons.push(p.x, y + def.height * s + 0.3, p.z, teamOf(u.owner), iconShape(u.type));
-      if (u.hp < u.maxHp && bars.n < bars.cap) {
-        const d = camPos.distanceTo(v.set(p.x, y, p.z));
-        const op = clamp(1.6 - d / 22, 0, 1);
-        if (op > 0) {
-          bars.pos.setXYZ(bars.n, p.x, y + def.height * s + 0.1, p.z);
-          bars.data.setXYZ(bars.n, u.hp / u.maxHp, 0.34, op);
-          bars.n++;
-        }
-      }
-    }
-
-    // The fallen topple over and sink away.
-    this.corpses = this.corpses.filter((c) => now - c.t0 < 2600);
-    for (const c of this.corpses) {
-      const t = (now - c.t0) / 1000;
-      const fall = Math.min(1, t / 0.35);
-      const y = this.terrain.heightAt(c.x, c.z) - Math.max(0, t - 1.2) * 0.25;
-      // Face the blow and topple away from it; a wrecked siege engine only slumps.
-      const def = this.unitDef(c.a.u);
-      e.set(-fall * (def.vehicle ? 0.25 : Math.PI / 2 * 0.95), c.away + Math.PI, 0);
-      const s = (def.scale || 1) * (c.a.scale || 1) * this.farScale;
-      m.compose(v.set(c.x, y, c.z), q.setFromEuler(e), sc.set(s, s, s));
-      this.unitLayer(def).push(m, teamOf(c.a.u.owner).clone().multiplyScalar(0.5));
-    }
-    for (const l of this.uLayers.values()) l.end();
-    this.icons.end();
-    L.nugget.end();
-    L.shield.end();
-    this.rings.count = ri;
-    this.rings.instanceMatrix.needsUpdate = true;
-    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
-
-    // The followed unit.
-    const f = this.followed != null ? positions.get(this.followed) : null;
-    if (f) {
-      this.marker.visible = true;
-      this.marker.position.set(f.x, this.terrain.heightAt(f.x, f.z) + 0.03, f.z);
-      const pulse = 1 + Math.sin(now * 0.006) * 0.08;
-      this.marker.scale.set(pulse, 1, pulse);
-      this.marker.material.color.copy(teamOf(this.units.get(this.followed).u.owner)).lerp(new THREE.Color('#ffffff'), 0.5);
-      this.onFollowChange?.(this.units.get(this.followed).u);
-    } else {
-      this.marker.visible = false;
-    }
-  }
-
   /** A unit's model: the Formics' insects (formics.js) in their seats, else the theme's. */
   unitDef(u) {
     if (!this.formics.has(u.owner)) return this.models.units[u.type];
@@ -1155,7 +768,7 @@ export class View3D {
 
   /** Where a siege shot leaves from: the arm's tip or the cannon's muzzle, or its tile if the engine is gone. */
   muzzle(sh) {
-    const a = this.units.get(sh.attackerId), p = a && this.positions?.get(a.id);
+    const a = this.units.get(sh.attackerId), p = a && this.positions.get(a.id);
     if (!p) return this.ground(sh.fromX + 0.5, sh.fromY + 0.5).add(new THREE.Vector3(0, 0.6, 0));
     const def = this.unitDef(a.u), s = (def.scale || 1) * (a.scale || 1) * this.unitScale;
     const { y: ly, z: lz } = muzzleOf(def);
@@ -1172,7 +785,6 @@ export class View3D {
     L.begin();
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     const white = new THREE.Color('#ffffff'), ringCol = new THREE.Color(), spinAxis = new THREE.Vector3(1, 0, 0.4).normalize();
-    let ri = this.rings.count;
     for (const r of this.shells.values()) {
       const sh = r.sh;
       if (r.landed || now < r.t0) continue;
@@ -1201,20 +813,16 @@ export class View3D {
       L.push(m, white);
       this.effects.shellTrail(v, this.badger);
       // The mark on the target tile tightens as the shot comes down.
-      if (ri < this.rings.instanceMatrix.count) {
+      {
         const rs = (2.6 - 1.4 * t) * (1 + Math.sin(now * 0.02) * 0.06);
         m.compose(v.set(r.to.x, r.to.y + 0.025, r.to.z), q.identity(), sc.set(rs, 1, rs));
-        this.rings.setMatrixAt(ri, m);
-        this.rings.setColorAt(ri, ringCol.copy(teamOf(sh.owner)).multiplyScalar(0.6 + t));
-        ri++;
+        this.rings.add(m, ringCol.copy(teamOf(sh.owner)).multiplyScalar(0.6 + t));
       }
     }
     // Forget shots that never came down (the frames that would have landed them were skipped).
     for (const [key, r] of this.shells) if (!r.landed && now > r.t1 + 5000) this.shells.delete(key);
     L.end();
-    this.rings.count = ri;
-    this.rings.instanceMatrix.needsUpdate = true;
-    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    this.rings.end();   // the units' rings and these
   }
 
   buildingLayer(def) {
@@ -1284,11 +892,7 @@ export class View3D {
         if (hurt > 0.35) this.effects.burning(v.set(x, y + def.height * this.buildingScale * 0.4, z), clamp((hurt - 0.35) / 0.5, 0, 1), dt);
         const d = camPos.distanceTo(v.set(x, y, z));
         const op = clamp(1.8 - d / 30, 0, 1);
-        if (op > 0 && bars.n < bars.cap) {
-          bars.pos.setXYZ(bars.n, x, y + def.height * this.buildingScale + 0.18, z);
-          bars.data.setXYZ(bars.n, b.hp / b.maxHp, 0.7, op);
-          bars.n++;
-        }
+        if (op > 0) bars.add(x, y + def.height * this.buildingScale + 0.18, z, b.hp / b.maxHp, 0.7, op);
       }
     }
     this.updateRuins(now, dt);
@@ -1306,9 +910,7 @@ export class View3D {
     L.scaffold.end();
     L.fortStone.end();
     L.fortButtress.end();
-    bars.mesh.geometry.instanceCount = bars.n;
-    bars.pos.needsUpdate = true;
-    bars.data.needsUpdate = true;
+    bars.end();
   }
 
   /**
@@ -1342,36 +944,14 @@ export class View3D {
   // ---------------------------------------------------------------- camera helpers for the page
 
   /** Center of the biggest fight right now, or a fresh explosion. */
+  /** Where the director should look (director.js), worked out once per frame of the match. */
   hotspot() {
-    const now = this.now();
-    this.hotspots = this.hotspots.filter((h) => now - h.t < 4000);
-    if (this.hotspots.length) return this.hotspots[this.hotspots.length - 1];
     const s = this.state;
     if (!s) return null;
-    if (this.hotCache?.tick === s.tick) return this.hotCache.spot;
-    const spot = this.crowd(s);
-    this.hotCache = { tick: s.tick, spot };
-    return spot;
-  }
-
-  crowd(s) {
-    // Fights first; otherwise the busiest crowd, armies counting more than workers.
-    const fighting = s.units.filter((u) => u.activity === 'Attacking');
-    const pool = fighting.length ? fighting : s.units;
-    if (!pool.length) return null;
-    const weight = (u) => (fighting.length ? 1 : u.type === 'Worker' ? 1 : u.type === 'Scout' ? 1.5 : 3);
-    let best = null, bestW = 0;
-    for (const u of pool) {
-      let w = 0;
-      for (const o of pool) if (Math.max(Math.abs(o.x - u.x), Math.abs(o.y - u.y)) <= 5) w += weight(o);
-      if (w > bestW) { bestW = w; best = u; }
-    }
-    const group = pool.filter((o) => Math.max(Math.abs(o.x - best.x), Math.abs(o.y - best.y)) <= 5);
-    return {
-      x: group.reduce((t, u) => t + u.x, 0) / group.length + 0.5,
-      z: group.reduce((t, u) => t + u.y, 0) / group.length + 0.5,
-      size: Math.max(4, group.length),
-    };
+    const now = this.now();
+    this.hotspots = this.hotspots.filter((h) => now - h.t < 4000);
+    if (this.hotCache?.tick !== s.tick) this.hotCache = { tick: s.tick, spot: directorSpot(s.units, this.hotspots, now, this.rig.director.subject) };
+    return this.hotCache.spot;
   }
 
   setMode(mode) {
@@ -1561,24 +1141,4 @@ export class View3D {
     if (this.compiling) this.compiling.then(release, release);
     else release();
   }
-}
-
-/**
- * A first guess at what this computer can manage, before a frame has been drawn: software rendering,
- * four or fewer cores, 4 GB of memory or less, older Intel graphics, or a phone or tablet start low.
- */
-function guessQuality(renderer) {
-  let gpu = '';
-  try {
-    const gl = renderer.getContext();
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
-    gpu = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-  } catch { /* no details */ }
-  const cores = navigator.hardwareConcurrency || 4;
-  const memory = navigator.deviceMemory || 8;
-  const touch = window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
-  if (/swiftshader|llvmpipe|softpipe|basic render/i.test(gpu)) return 'low';
-  if (/intel/i.test(gpu) && !/arc|iris\(?r?\)? xe/i.test(gpu)) return 'low';
-  if (cores <= 4 || memory <= 4 || touch) return 'low';
-  return 'medium';
 }

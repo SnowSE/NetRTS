@@ -1,6 +1,6 @@
 // Achievements: the catalog (#/achievements), one bot's page (#/bot/<id>), and the badge list the
 // account and profile pages use for everything a person's bots have earned.
-import { api, html, setHtml, botAndOwner, timeAgo, fmt, SKILL_TITLE } from './util.js';
+import { api, html, setHtml, botAndOwner, displayName, timeAgo, fmt, SKILL_TITLE } from './util.js';
 import { GAME, say } from './lore.js';
 
 const GROUPS = ['First steps', 'Winning', 'Economy', 'Combat', 'Speed and precision', 'Showing up', 'Ladder and league', 'Just for fun'];
@@ -86,7 +86,7 @@ export function mountBot(root, id) {
   Promise.all([api(`/api/v1/players/${id}`), api(`/api/v1/players/${id}/achievements`), api('/api/v1/achievements')])
     .then(([bot, earned, catalog]) => {
       if (!alive) return;
-      document.title = `${bot.name} · ${GAME}`;
+      document.title = `${displayName(bot.name)} · ${GAME}`;
       const counts = TIERS.map((t) => [t, earned.filter((a) => a.tier === t).length]);
       setHtml(root, html`<div class="account bot-page">
         <div class="account-head"><div>
@@ -101,7 +101,7 @@ export function mountBot(root, id) {
         </table></div>
         <section aria-labelledby="ach-h">
           <div class="section-head"><h2 id="ach-h">Achievements</h2>
-            <span class="muted small">${earned.length} of ${catalog.length} · ${counts.filter(([, n]) => n).map(([t, n]) => `${n} ${t}`).join(' · ')}</span></div>
+            <span class="muted small">${[`${earned.length} of ${catalog.length}`, ...counts.filter(([, n]) => n).map(([t, n]) => `${n} ${t}`)].join(' · ')}</span></div>
           ${earnedHtml(earned)}
         </section>
       </div>`);

@@ -4,7 +4,7 @@
 // and the league runners they pick also get the controls to split, reshuffle and start each round's
 // heats at once, and to close the match, which puts its points on the ladder. Taking a bot out and
 // calling the match off are for admins only.
-import { api, html, setHtml, playerLabel, slotVar, fmt } from './util.js';
+import { api, html, setHtml, playerLabel, slotVar, fmt, mountScope } from './util.js';
 import { GAME, say } from './lore.js';
 
 /** Heat sizes for an even split of n players into k heats, e.g. 25 into 3 -> [8, 8, 9]. */
@@ -34,8 +34,7 @@ const aroundTheMap = (n) => (n <= 4 ? [0, 2, 1, 3].filter((i) => i < n) : Array.
 export function mountLeague(root, initial) {
   const matchId = initial.matchId;
   document.title = `${initial.name} · ${GAME}`;
-  let alive = true;
-  let timer = null;
+  const scope = mountScope();
   let match = initial;
   let standings = null;
   let isAdmin = false;
@@ -48,23 +47,27 @@ export function mountLeague(root, initial) {
   api('/api/v1/account').then((a) => {
     isAdmin = Boolean(a?.account?.isAdmin);
     canRun = Boolean(a?.account?.canRunLeague);
-    if (alive) render();
+    if (scope.alive) render();
   }).catch(() => {});
 
+  /**
+   * The match and its standings, every couple of seconds while the page is showing and there is something
+   * to wait for: once the match is final (closed, its points on the ladder) or gone, nothing more changes.
+   */
   async function load() {
     try {
-      match = await api(`/api/v1/matches/${matchId}`);
-      standings = played(match) ? await api(`/api/v1/matches/${matchId}/standings`) : null;
-      if (alive && !busy && !editing()) render();
+      match = await scope.wait(api(`/api/v1/matches/${matchId}`));
+      standings = played(match) ? await scope.wait(api(`/api/v1/matches/${matchId}/standings`)) : null;
+      if (!busy && !editing()) render();
+      if (match.closed && match.finalized) return false;
     } catch (e) {
-      if (!alive) return;
       if (e.status === 404) {
         setHtml(root, html`<div class="league"><p class="small"><a href="#/">← ${say('All matches', 'All brawls')}</a></p>
           <p class="empty">This match has finished and been tidied away, or was called off. Its heats are in the recent results and on the ${initial.category.toLowerCase()} leaderboard.</p></div>`);
-        return;
+        return false;
       }
     }
-    if (alive) timer = setTimeout(load, 2000);
+    return true;
   }
 
   /** Redrawing would take the cursor out of a box the admin is typing in (and lose the arrows' steps), so wait. */
@@ -303,7 +306,7 @@ export function mountLeague(root, initial) {
     button.dataset.armed = 'true';
     button.textContent = prompt;
     busy = true;   // don't re-render the confirmation away
-    setTimeout(() => { busy = false; }, 4000);
+    scope.later(() => { busy = false; }, 4000);
   }
 
   async function act(fn, ok, then) {
@@ -319,10 +322,10 @@ export function mountLeague(root, initial) {
       message = { error: true, text: e.message };
     }
     busy = false;
-    if (alive) render();
+    if (scope.alive) render();
   }
 
   render();
-  load();
-  return () => { alive = false; clearTimeout(timer); };
+  scope.every(load, 2000);
+  return () => scope.dispose();
 }

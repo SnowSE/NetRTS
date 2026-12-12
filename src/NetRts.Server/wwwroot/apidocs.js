@@ -236,7 +236,9 @@ export function mountApiDocs(root) {
       walk.removeAttribute('aria-busy');
     })
     .catch(() => {
-      if (alive) setHtml(walk, html`<p class="error">Couldn't load the API description. Try the <a href="/scalar">full reference</a>.</p>`);
+      if (!alive) return;
+      setHtml(walk, html`<p class="error">Couldn't load the API description. Try the <a href="/scalar">full reference</a>.</p>`);
+      walk.removeAttribute('aria-busy');
     });
 
   function drawWalkthrough() {

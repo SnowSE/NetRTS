@@ -10,13 +10,14 @@
  * (above 1 on a plain screen is supersampling); ao: ambient occlusion off (0) or at that share of the
  * resolution; shadow: shadow map size, redrawn every shadowEvery frames (the scene drawn once more from
  * the sun: on a weak GPU, shadows a frame or two behind are worth it); grass: share of the tufts shown;
- * dof: the director's depth of field.
+ * dof: the director's depth of field, from High up: it is a screen-sized blur (a tenth of a frame on a
+ * laptop GPU), and on Medium turning it on when the director starts used to push the picture down to Low.
  */
 export const RUNGS = [
   { name: 'Low', scale: 0.5, cap: 1, bloom: false, smaa: false, ao: 0, dof: false, shadow: 1024, shadowEvery: 3, grass: 0 },
   { name: 'Low', scale: 0.7, cap: 1, bloom: true, smaa: false, ao: 0, dof: false, shadow: 1024, shadowEvery: 2, grass: 0.2 },
-  { name: 'Medium', scale: 0.85, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: true, shadow: 2048, shadowEvery: 1, grass: 0.35 },
-  { name: 'Medium', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: true, shadow: 2048, shadowEvery: 1, grass: 0.5 },
+  { name: 'Medium', scale: 0.85, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.35 },
+  { name: 'Medium', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.5 },
   { name: 'High', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.6 },
   { name: 'High', scale: 1, cap: 2, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.7 },
   { name: 'Ultra', scale: 1.25, cap: 2.5, bloom: true, smaa: true, ao: 1, dof: true, shadow: 4096, shadowEvery: 1, grass: 1 },
@@ -107,4 +108,21 @@ export class FramePace {
     this.view.applyDetail();
     this.view.onQualityChange?.(this.level);
   }
+}
+
+/**
+ * A first guess at whether this computer would struggle with the 3D view, from its WebGL context (gl) and
+ * what the browser says about it: software rendering, older Intel graphics, four or fewer cores, 4 GB of
+ * memory or less, or a phone or tablet.
+ */
+export function weakDevice(gl) {
+  let gpu = '';
+  try {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  } catch { /* no details */ }
+  if (/swiftshader|llvmpipe|softpipe|basic render/i.test(gpu)) return true;
+  if (/intel/i.test(gpu) && !/arc|iris\(?r?\)? xe/i.test(gpu)) return true;
+  const phone = window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
+  return phone || (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 8) <= 4;
 }

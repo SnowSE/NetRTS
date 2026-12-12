@@ -21,7 +21,7 @@ export class GameAudio {
     this.ctx = null;
     this.active = false;
     this.voiceData = null;     // promise of voices.json
-    this.voiceFiles = new Map(); // key -> promise of ArrayBuffer
+    this.voiceFiles = new Map(); // key -> promise of a whole voice file, kept only when a range request was answered with all of it
     this.clipCache = new Map();  // "voice|line" -> AudioBuffer (a few dozen)
     this.lastSfx = new Map();    // kind -> ctx time, to thin out bursts
     this.playing = 0;            // sound effects sounding now
@@ -119,14 +119,23 @@ export class GameAudio {
     return this.voiceData;
   }
 
-  /** Fetch a voice's recordings ahead of time, so its first line isn't late. */
-  async preload(voiceIndex) {
-    const data = await this.voices();
-    const v = data?.voices[voiceIndex % data.voices.length];
-    if (!v) return;
-    if (!this.voiceFiles.has(v.key)) {
-      this.voiceFiles.set(v.key, fetch(v.file).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+  /**
+   * One recorded line's bytes. A voice's file is every line end to end (about 2 MB), so only the line's
+   * own range is asked for: a spectator downloads what is spoken, and nothing while the sound is off.
+   */
+  async clipBytes(v, lineIndex) {
+    const [off, len] = v.clips[lineIndex] ?? [];
+    if (len == null) return null;
+    let whole = this.voiceFiles.get(v.key);
+    if (!whole) {
+      const r = await fetch(v.file, { headers: { Range: `bytes=${off}-${off + len - 1}` } }).catch(() => null);
+      if (!r?.ok) return null;
+      if (r.status === 206) return r.arrayBuffer();
+      // Something on the way ignored the range and sent the whole file: keep it for this voice's other lines.
+      whole = r.arrayBuffer().catch(() => null);
+      this.voiceFiles.set(v.key, whole);
     }
+    return (await whole)?.slice(off, off + len) ?? null;
   }
 
   /** Speak a line; resolves to its length in seconds once it has started, or 0 if it couldn't play. */
@@ -135,15 +144,13 @@ export class GameAudio {
     const data = await this.voices();
     const v = data?.voices[voiceIndex % data.voices.length];
     if (!v) return 0;
-    await this.preload(voiceIndex);
     const key = `${v.key}|${lineIndex}`;
     let buf = this.clipCache.get(key);
     if (!buf) {
-      const file = await this.voiceFiles.get(v.key);
-      const [off, len] = v.clips[lineIndex] ?? [];
-      if (!file || len == null) return 0;
+      const bytes = await this.clipBytes(v, lineIndex);
+      if (!bytes) return 0;
       try {
-        buf = await this.ctx.decodeAudioData(file.slice(off, off + len));
+        buf = await this.ctx.decodeAudioData(bytes);
       } catch { return 0; }
       this.clipCache.set(key, buf);
       if (this.clipCache.size > 60) this.clipCache.delete(this.clipCache.keys().next().value);

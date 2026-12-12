@@ -31,8 +31,9 @@ export class CameraRig {
     this.followFn = null;       // () => Vector3 | null
     this.directorFn = null;     // () => {x, z, size} | null
     // Framing (a page can change it): distance near..far growing with the fight's size, a pitch from
-    // pitch to pitch + pitchSpan, and a cut to a new fight at most every cutEvery seconds.
-    this.director = { yawSpeed: 0.07, lastCut: 0, spot: null, near: 4.5, far: 12, spread: 1.25, pitch: 0.32, pitchSpan: 0.3, cutEvery: 5 };
+    // pitch to pitch + pitchSpan, and a cut to a new fight at most every cutEvery seconds (cutSoon when
+    // the new one is urgent).
+    this.director = { yawSpeed: 0.07, lastCut: 0, spot: null, near: 4.5, far: 12, spread: 1.25, pitch: 0.32, pitchSpan: 0.3, cutEvery: 5, cutSoon: 1.5 };
     this.onModeChange = null;   // (mode) => void
     this.onPick = null;         // (clientX, clientY) => void
     this.onHover = null;        // (clientX, clientY) | null => void
@@ -51,7 +52,7 @@ export class CameraRig {
     if (mode === 'fly') this.enterFly();
     if (this.mode === 'fly' && mode !== 'fly') this.leaveFly();
     this.mode = mode;
-    if (mode === 'director') { this.director.lastCut = -99; this.director.spot = null; }
+    if (mode === 'director') { this.director.lastCut = -99; this.director.spot = this.director.subject = this.director.rival = this.director.vel = null; }
     this.onModeChange?.(mode);
   }
 
@@ -357,29 +358,47 @@ export class CameraRig {
     const spot = this.directorFn?.();
     const now = this.time;
     if (spot) {
-      const far = !d.spot || Math.hypot(spot.x - d.spot.x, spot.z - d.spot.z) > 9;
-      const drift = d.spot && Math.hypot(spot.x - d.spot.x, spot.z - d.spot.z) > 2.5;
-      if ((far && now - d.lastCut > d.cutEvery) || (!far && drift)) {
-        if (far) {
-          d.lastCut = now;
-          // A new scene: vary the angle and framing.
-          this.goal.yaw = this.cur.yaw + (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.9);
-          this.goal.pitch = d.pitch + Math.random() * d.pitchSpan;
-          this.rate = 1.6;
-        }
-        d.spot = { x: spot.x, z: spot.z };
+      // The same scene moving on (an army on the march, a fight rolling across a base) is followed
+      // wherever it goes. A new scene somewhere else waits its turn, so the shots don't flicker: it has
+      // to last a moment, and the shot on screen runs its length unless the new one is urgent.
+      const elsewhere = !d.subject || Math.hypot(spot.x - d.subject.x, spot.z - d.subject.z) > 9;
+      if (!elsewhere) d.rival = null;
+      else if (!d.rival || Math.hypot(spot.x - d.rival.x, spot.z - d.rival.z) > 9) d.rival = { x: spot.x, z: spot.z, since: now };
+      const cut = elsewhere && (!d.subject || (now - d.rival.since > 0.4 && now - d.lastCut > (spot.urgent ? d.cutSoon : d.cutEvery)));
+      if (cut) {
+        d.lastCut = now;
+        d.rival = null;
+        // A new scene: vary the angle and framing.
+        this.goal.yaw = this.cur.yaw + (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.9);
+        this.goal.pitch = d.pitch + Math.random() * d.pitchSpan;
+        this.rate = 1.6;
       }
-      // A spot can say how far back to sit (a page framing a whole area); otherwise the fight's size decides.
-      // ...and the camera creeps in a little through each shot, the way a film camera dollies.
-      const push = 1 - 0.14 * clamp((now - d.lastCut) / (d.cutEvery * 1.6), 0, 1);
-      this.goal.dist = spot.dist ?? clamp(d.near - 1 + Math.sqrt(spot.size || 1) * d.spread, d.near, d.far) * push;
+      const on = cut || !elsewhere ? spot : spot.held;   // the scene on camera, where it is now
+      if (on) {
+        // How fast the scene is moving, evened out over about a second (a fight's middle jitters).
+        if (cut || !d.vel) d.vel = { x: 0, z: 0, at: now };
+        else if (on.x !== d.subject.x || on.z !== d.subject.z) {
+          const gap = Math.max(0.05, now - d.vel.at), k = 1 - Math.exp(-gap);
+          d.vel = { x: d.vel.x + ((on.x - d.subject.x) / gap - d.vel.x) * k, z: d.vel.z + ((on.z - d.subject.z) / gap - d.vel.z) * k, at: now };
+        } else if (now - d.vel.at > 1.5) d.vel.x = d.vel.z = 0;
+        d.subject = { x: on.x, z: on.z };
+        if (cut || Math.hypot(on.x - d.spot.x, on.z - d.spot.z) > 2.5) d.spot = d.subject;
+        // A spot can say how far back to sit (a page framing a whole area); otherwise the fight's size decides.
+        // ...and the camera creeps in a little through each shot, the way a film camera dollies.
+        const push = 1 - 0.14 * clamp((now - d.lastCut) / (d.cutEvery * 1.6), 0, 1);
+        this.goal.dist = on.dist ?? clamp(d.near - 1 + Math.sqrt(on.size || 1) * d.spread, d.near, d.far) * push;
+      }
     } else if (!d.spot) {
       d.spot = { x: this.terrain.W / 2, z: this.terrain.H / 2 };
       this.goal.dist = Math.max(this.terrain.W, this.terrain.H) * 0.6;
     }
-    if (d.spot) this.goal.target.set(d.spot.x, 0, d.spot.z);
-    this.goal.yaw += d.yawSpeed * dt;
     this.rate = Math.min(this.rate, 2.2);
+    if (d.spot) {
+      // Aim ahead of an army on the march by as much as the camera's own easing trails behind it.
+      const lead = d.vel ? Math.min(1 / this.rate, 5 / Math.max(1e-6, Math.hypot(d.vel.x, d.vel.z))) : 0;
+      this.goal.target.set(d.spot.x + (d.vel?.x ?? 0) * lead, 0, d.spot.z + (d.vel?.z ?? 0) * lead);
+    }
+    this.goal.yaw += d.yawSpeed * dt;
   }
 
   applyShake(amount, dt) {

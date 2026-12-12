@@ -48,6 +48,8 @@ public sealed class MatchHost
 
     private readonly object _gate = new();
     private readonly object _ticking = new(); // one tick at a time; taken before _gate, never while holding it
+    private readonly object _framing = new(); // one spectator frame built at a time; taken before _gate, never while holding it
+    private readonly SpectatorFrameCache _spectatorFrames = new();
     private readonly List<Seat> _seats = [];
     private readonly List<IBotStrategy?> _seatBots = []; // parallel to _seats; non-null for bots the server plays (house bots, Block Bots)
     private readonly List<StartKit?> _seatKits = [];      // parallel to _seats; the pick-up game's start kits
@@ -626,6 +628,33 @@ public sealed class MatchHost
                 Paused = _pausedAt is not null,
                 SpeedAdjustable = SpeedAdjustableLocked,
             };
+        }
+    }
+
+    /// <summary>
+    /// The spectator stream's frame for a watcher who has seen up to <paramref name="sinceTick"/>, as
+    /// bytes ready to write: watchers asking for the same thing at the same moment get the same frame.
+    /// </summary>
+    public SpectatorFrame? GetSpectatorFrame(int? sinceTick, bool includeVisibility)
+    {
+        lock (_framing)
+        {
+            // Read under the lock, serialized outside it: the tick loop never waits on a watcher's JSON.
+            SpectatorStateDto? view;
+            SpectatorFrame? frame;
+            lock (_gate)
+            {
+                if (_sim is null)
+                {
+                    return null;
+                }
+
+                var moment = (_sim.Tick, _tickIntervalMs, _pausedAt is not null, _sim.Status, _sim.EliminatedCount);
+                frame = _spectatorFrames.Find(moment, sinceTick, includeVisibility);
+                view = frame is null ? GetSpectatorView(sinceTick, includeVisibility) : null;
+            }
+
+            return frame ?? _spectatorFrames.Add(sinceTick, includeVisibility, view!);
         }
     }
 

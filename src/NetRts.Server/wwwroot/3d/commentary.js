@@ -106,7 +106,6 @@ export class Commentary {
     if (!this.byCat || !s) return;
     if (!this.cast && s.players?.length) {
       this.deal(s.players);
-      for (const p of s.players) this.audio.preload(this.voiceOf(p.slot));
     }
     const now = s.tick;   // comments are paced in ticks (a second each at normal speed)
     this.tickNow = now;

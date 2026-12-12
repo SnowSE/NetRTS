@@ -1,6 +1,6 @@
 // The Stats page's data and the arithmetic on it: matches from GET /api/v1/stats/matches turned into
 // something easy to count, the per-bot record, and the shared formatting and tooltip.
-import { esc } from '../util.js';
+import { esc, displayName } from '../util.js';
 
 export const TZ = 'America/Denver';
 export const when = new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -26,9 +26,12 @@ export function dayRange(first, last) {
   return out;
 }
 
-/** The archive, shaped for counting: each match with its time, local day, end and players by bot index. */
+/**
+ * The archive, shaped for counting: each match with its time, local day, end and players by bot index.
+ * Bots go by the name the rest of the site shows ("house-rusher 2" is "Honey Badger 2").
+ */
 export function shape(raw) {
-  const bots = raw.bots.map((b) => ({ name: b.name, kind: b.kind }));
+  const bots = raw.bots.map((b) => ({ name: displayName(b.name), kind: b.kind }));
   const matches = raw.matches.map((m, i) => {
     const at = new Date(m.at);
     const reason = { Elimination: 'E', TimeLimit: 'T', Surrender: 'S' }[m.reason] || 'O';
@@ -70,7 +73,7 @@ export function winCounts(data) {
   return wins;
 }
 
-/** The base name of a house bot copy ("house-balanced 3" is house-balanced). */
+/** The base name of a house bot copy ("Blue Badger 3" is Blue Badger). */
 export const baseName = (name) => name.replace(/ \d+$/, '');
 
 /** A horizontal bar list: [label, value, shown] rows, scaled to the largest (or to max). */

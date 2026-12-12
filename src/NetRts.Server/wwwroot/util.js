@@ -127,6 +127,20 @@ export function matchup(players, seats = players?.length ?? 0) {
   return seats > 4 ? `${seats}-player ${say('match', 'brawl')}` : players.map((p) => displayName(p.name)).join(' vs ');
 }
 
+/**
+ * A big field in a few words: "The Formics ×8, Honey Badger ×3, Alice, Bob", copies of a house bot
+ * counted together and the biggest groups first. Returns [{ label, count }] for the caller to draw.
+ */
+export function lineup(players) {
+  const groups = new Map();
+  for (const p of players || []) {
+    const bot = houseBot(p.name);
+    const label = bot ? botLabel(bot) : displayName(p.name);
+    groups.set(label, (groups.get(label) || 0) + 1);
+  }
+  return [...groups].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+}
+
 /** The blue check beside a bot claimed by a Discord-verified person; hover shows who. */
 export function verifiedBadge(p) {
   if (!p?.verified) return '';
@@ -189,6 +203,9 @@ export function outcomeHtml(outcome, players) {
     won <strong class="outcome-how">${howWon(outcome.reason)}</strong> after ${fmt(outcome.ticks)} ticks`;
 }
 
+/** A match row names up to this many players one by one; a bigger field is summed up (lineup). */
+const LINEUP_NAMES = 4;
+
 /**
  * One row of a match list. Finished matches leave out the status column: they all say "Completed".
  * clock: show when a finished match started as a time of day (for lists grouped by date) rather than how long ago.
@@ -201,7 +218,10 @@ export function matchRow(m, { status = true, clock = false } = {}) {
     ? html`<span class="muted">${say('no players yet', 'no badgers yet')}</span>`
     : m.heats
       ? html`${shown.map((p, i) => html`${i ? ', ' : ''}${playerLabel(p, { owner: false })}`)}${players.length > shown.length ? html` <span class="muted">+${players.length - shown.length} more</span>` : ''}`
-      : players.map((p, i) => html`${i ? html`<span class="vs-sep">vs</span>` : ''}<span class="pname" style="--pc:${slotVar(p.slot)}">${playerLabel(p, { owner: false })}</span>`);
+      : players.length > LINEUP_NAMES
+        // Past four it stops being a matchup anyone can read: how many, and who (copies counted together).
+        ? html`<b class="lineup-n">${players.length} ${say('players', 'badgers')}</b><span class="lineup">${lineup(players).map((g, i) => html`${i ? ', ' : ''}${g.label}${g.count > 1 ? html` <span class="muted">×${g.count}</span>` : ''}`)}</span>`
+        : players.map((p, i) => html`${i ? html`<span class="vs-sep">vs</span>` : ''}<span class="pname" style="--pc:${slotVar(p.slot)}">${playerLabel(p, { owner: false })}</span>`);
   const open = m.maxPlayers - players.length;
   let meta;
   if (m.heats) {
@@ -221,7 +241,9 @@ export function matchRow(m, { status = true, clock = false } = {}) {
   }
   // A name keeps pointing at the newest match that uses it, so finished matches link by id.
   const key = m.name && m.status !== 'Completed' ? m.name : m.matchId;
-  return html`<li><a class="match-row ${status ? '' : 'no-status'}" href="#/match/${key}" aria-label="${m.status} ${say('match', 'brawl')}: ${players.map((p) => displayName(p.name)).join(' versus ')}">
+  return html`<li><a class="match-row ${status ? '' : 'no-status'}" href="#/match/${key}" aria-label="${m.status} ${say('match', 'brawl')}: ${players.length > LINEUP_NAMES && !m.heats
+    ? `${players.length} ${say('players', 'badgers')}: ${lineup(players).map((g) => (g.count > 1 ? `${g.label} times ${g.count}` : g.label)).join(', ')}`
+    : players.map((p) => displayName(p.name)).join(' versus ')}">
     ${status ? html`<span class="status ${m.status}">${m.status === 'Active' ? 'Live' : m.status}</span>` : ''}
     <span class="who">${m.category && m.category !== 'Practice' ? html`<span class="tag cat ${m.category}">${m.category}</span>` : ''}${m.name ? html`<b style="margin-right:8px">${m.name}</b>` : ''}${names}${m.heats ? '' : html`<span class="muted small" style="margin-left:8px">${m.mapWidth}×${m.mapHeight}</span>`}</span>
     <span class="meta">${meta}</span></a></li>`;
@@ -238,7 +260,7 @@ export function mountScope() {
   let alive = true;
   const timers = new Set();
   const cleanups = [];
-  return {
+  const scope = {
     get alive() { return alive; },
     /** setTimeout that forgets itself once it has fired, and never fires after dispose. */
     later(fn, ms) {
@@ -262,6 +284,37 @@ export function mountScope() {
         Promise.resolve(promise).then((v) => { if (alive) resolve(v); }, (e) => { if (alive) reject(e); });
       });
     },
+    /**
+     * A poll: runs fn now, then again ms after each run settles, while the page is mounted and the tab
+     * is showing. A hidden tab asks for nothing; the run that came due while it was hidden happens the
+     * moment it is shown again. fn may be async, and ends the poll by returning false (nothing left to
+     * wait for). ms may be a function, for a pace that depends on what the last run found.
+     * Returns { now(), stop() }: now() runs it straight away (and starts an ended poll again).
+     */
+    every(fn, ms) {
+      let timer = 0;
+      let running = false;
+      let again = false;     // now() was called during a run: go round once more when it settles
+      let due = false;       // a run came up while the tab was hidden
+      let stopped = false;
+      const run = async () => {
+        if (stopped || !alive) return;
+        if (running) { again = true; return; }
+        scope.clear(timer);
+        if (document.hidden) { due = true; return; }
+        due = false;
+        running = true;
+        let more;
+        try { more = await fn(); } catch (e) { console.error(e); }
+        running = false;
+        if (stopped || !alive) return;
+        if (again) { again = false; run(); return; }
+        if (more !== false) timer = scope.later(run, typeof ms === 'function' ? ms() : ms);
+      };
+      scope.on(document, 'visibilitychange', () => { if (!document.hidden && due) run(); });
+      run();
+      return { now: run, stop() { stopped = true; scope.clear(timer); } };
+    },
     dispose() {
       if (!alive) return;
       alive = false;
@@ -272,6 +325,7 @@ export function mountScope() {
       }
     },
   };
+  return scope;
 }
 
 /** Slot -> display name; a slot nobody has named yet reads "Player N". */

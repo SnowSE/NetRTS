@@ -402,6 +402,7 @@ export function mountCockpit(main, matchId) {
     if (feed || !shown()) return;
     feed = openMatchFeed(matchId, {
       live,
+      fog: true,   // the views show the map as the player's bot sees it
       onMap: (map) => {
         mapData = map;
         for (const v of [view3d, view2d]) {

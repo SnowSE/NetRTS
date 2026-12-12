@@ -236,11 +236,18 @@ main {
   flex: 1;
   width: 100%;
   max-width: 1440px;
+  /* A screenful at least, so the footer starts below the fold: a page that fills in after its first paint
+     (most do: their data comes from the API) can't shove it down the screen. svh: never taller than a
+     full-screen page's body on a phone. */
+  min-height: 100vh;
+  min-height: 100svh;
   margin: 0 auto;
   padding: clamp(16px, 3vw, 32px);
 }
 main:focus { outline: none; }
 main.wide { max-width: none; }
+/* The Pick-up Game's phone page is a card on the page's background, as tall as what it holds. */
+main.pk-main { min-height: 0; }
 
 .foot {
   border-top: 1px solid var(--line);
@@ -400,6 +407,29 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 }
 .promo-label .muted { color: rgb(255 255 255 / 0.75); font-weight: 400; }
 .promo-more { margin: 8px 0 0; }
+/* "Watch a live brawl" / "Watch the latest brawl": one width, so the row doesn't move when it finds out which. */
+.hero-watch { min-width: 13.5em; }
+
+/* Live right now, on the first screen: one row of brawls under the hero. The row keeps one height whatever
+   it holds, so the page below doesn't move when the list arrives. */
+.live-strip { display: flex; align-items: center; gap: 12px 20px; min-height: 78px; padding: 12px 0; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+.live-strip h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
+.live-cards { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 54px; }
+.live-cards > p { margin: 0; }
+.live-card { display: flex; flex: 1 1 0; align-items: center; gap: 12px; min-width: 0; max-width: 440px; height: 100%; padding: 0 14px; border: 1px solid var(--line); background: var(--panel); text-decoration: none; }
+.live-card:hover, .live-card:focus-visible { border-color: var(--ink); }
+.live-card .status { flex: none; }
+.live-card-what { display: grid; min-width: 0; line-height: 1.3; }
+.live-card-what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-more { flex: none; white-space: nowrap; }
+@media (max-width: 860px) {
+  .live-strip { flex-direction: column; align-items: stretch; min-height: 0; }
+  .live-cards { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 2px; }
+  .live-card { flex: 0 0 82%; max-width: none; scroll-snap-align: start; }
+}
+/* A big field in a match row: how many, then who, copies counted together. */
+.lineup-n { margin-right: 8px; }
 
 .launch {
   background: var(--panel);
@@ -557,9 +587,9 @@ pre.snippet {
 }
 .match-head .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
 .match-head .matchup { color: var(--muted); font-size: clamp(1rem, 1.8vw, 1.3rem); font-weight: 600; overflow-wrap: anywhere; }
-.match-head .sub { color: var(--muted); margin: 4px 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.match-head .sub { color: var(--muted); margin: 4px 0 0; font-size: 0.9rem; overflow-wrap: anywhere; min-height: 1.5em; min-height: 1lh; }
 
-.clock { display: grid; gap: 6px; }
+.clock { display: grid; gap: 6px; min-height: 38px; align-content: end; }   /* its room is kept while the match loads */
 .clock-col { display: grid; gap: 10px; }
 .speed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .speed .btn { min-height: 34px; padding: 4px 12px; }
@@ -581,6 +611,9 @@ pre.snippet {
   align-items: start;
 }
 
+/* Kept out of sight until the page knows what it holds (spectate.js reveal), so it appears in place. */
+.arena.settling { visibility: hidden; }
+
 .map-col { min-width: 0; display: grid; gap: 10px; }
 
 .map-toolbar {
@@ -600,9 +633,10 @@ pre.snippet {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  min-height: 240px;
+  min-height: max(240px, var(--frame-h, 0px));   /* --frame-h: the height the map will take (spectate.js fit) */
   overflow: hidden;
 }
+.map-frame canvas:not([width]) { display: none; }   /* no map yet */
 .map-frame canvas {
   display: block;
   image-rendering: pixelated;
@@ -938,6 +972,37 @@ pre.snippet {
   .map-controls #follow { font-size: 0.78rem; }
 }
 .map-controls button[hidden] { display: none; }
+/* Room for their longest words ("Quality: Auto (Medium)", "Sound: off"), so the row doesn't rewrap when the 3D view has loaded. */
+.map-controls #quality3d { min-width: 13.2em; }
+.map-controls #sound3d { min-width: 6.4em; }
+/* Follow turns itself on over a big map: it is always as wide as its pressed (bold) words, so the row never rewraps. */
+.map-controls #follow { display: inline-grid; align-content: center; }
+.map-controls #follow::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+/* 3D view | Map: two buttons joined, the one showing pressed. */
+.map-controls .view-pick { display: inline-flex; }
+.map-controls .view-pick button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.map-controls .view-pick button:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+.map-controls #key, .map-frame.is-full .map-controls #key { display: none; }   /* the key is always open on a wide screen */
+
+/* Phones: the map comes right under the title and the clock. Its buttons, the replay bar, speed, vision
+   and the key (folded behind the Key button) follow it; the page's boxes are unwrapped so they can. */
+@media (max-width: 759px) {
+  .match-page { display: flex; flex-direction: column; gap: 10px; }
+  .match-page :is(.match-head, .match-title, .clock-col, .arena, .map-col, .map-toolbar) { display: contents; }
+  .match-page #banner-slot:empty { display: none; }
+  .match-page .match-title > * { order: 1; margin-bottom: 0; }
+  .match-page .clock { order: 2; }
+  .match-page .map-frame { order: 3; }
+  .match-page .replay-bar { order: 4; margin: 0; }
+  .match-page .map-controls { order: 5; margin-left: 0; }
+  .match-page .speed { order: 6; }
+  .match-page #vision-field { order: 7; justify-content: start; }
+  .match-page .legend { order: 8; display: none; }
+  .match-page .legend.open { display: flex; }
+  .match-page .match-title > .sub, .match-page #map-help, .match-page #map-help-3d { order: 9; margin: 0; }
+  .match-page .side { order: 10; margin-top: 10px; }
+  .map-controls #key:not([hidden]) { display: inline-block; }
+}
 @media (max-width: 560px) {
   .map-controls #grid3d, .map-controls #quality3d, .is-3d .map-controls #zoom-in, .is-3d .map-controls #zoom-out { display: none; }
 }
@@ -989,7 +1054,8 @@ pre.snippet {
 .map3d-canvas { display: block; outline: none; cursor: grab; touch-action: none; }
 .map3d-canvas:active { cursor: grabbing; }
 .map3d-canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.map3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+/* isolation: the name tags' own stacking (nearest on top) stays inside, under the letterbox bars and the full-screen panels. */
+.map3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; isolation: isolate; }
 /* Director mode: letterbox bars, like a film. */
 .map3d::before, .map3d::after {
   content: ""; position: absolute; left: 0; right: 0; height: 0; background: #050607; z-index: 1; pointer-events: none;
@@ -1257,6 +1323,22 @@ html.map-full { overflow: hidden; }
 @media (max-width: 760px) {
   .map-frame.is-full .fs-right { display: none; }   /* phones: the map needs the room */
 }
+/* The director's cut (3D, full screen): the panels make way for the film, and the leaders' scores run as
+   one line in its top bar (the bottom one is for what the players say). */
+.fs-strip { display: none; }
+.map-frame.is-full.is-cinema .fs-panel { display: none; }
+.map-frame.is-full.is-cinema .fs-strip {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 26px;
+  position: absolute; z-index: 2; top: 8px; left: 8px; right: 8px; height: calc((100% - 16px) * 0.065);
+  overflow: hidden; pointer-events: none;
+  color: #c9d2da; font: 600 0.82rem/1 Bahnschrift, "Segoe UI", sans-serif; letter-spacing: 0.02em;
+  animation: fs-strip-in 0.4s 0.4s both;
+}
+.strip-player { display: inline-flex; align-items: center; gap: 7px; height: 100%; white-space: nowrap; }
+.strip-player::before { content: ""; width: 0.62em; height: 0.62em; border-radius: 2px; background: var(--pc); }
+.strip-player b { color: #fff; font-variant-numeric: tabular-nums; }
+@keyframes fs-strip-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .map-frame.is-full.is-cinema .fs-strip { animation: none; } }
 .fs-toggle {
   position: sticky;
   top: 0;
@@ -1667,6 +1749,8 @@ a.owner:hover { text-decoration: underline; }
 .apidocs h2 { margin: 0 0 12px; }
 .apidocs-head .headline { font-size: clamp(2rem, 4.5vw, 3.2rem); max-width: none; margin: 0; }
 .apidocs-head .lede { margin: 10px 0 0; max-width: 70ch; }
+/* Until the walkthrough is in, its place is held: the sections after it wait below the fold and don't jump. */
+#walk[aria-busy="true"] { min-height: 100vh; }
 .apidocs-head p.small { margin: 12px 0 0; }
 /* The way into the Colab notebook: noticeable beside the links above it, not a banner. */
 .colab-callout { display: inline-flex; align-items: center; gap: 10px; margin-top: 14px; padding: 7px 16px 7px 12px;
