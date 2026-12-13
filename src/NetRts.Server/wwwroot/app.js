@@ -4,6 +4,7 @@
 import { api, html, raw, setHtml, botAndOwner, verifiedBadge, fmt, esc, matchRow, matchup, lineup, mountScope, botLabel, SKILL_TITLE } from './util.js';
 import { GAME, SNOW, say, nickname, CATEGORIES, plainBuildingName } from './lore.js';
 import { showLatestRecap } from './recaps.js';
+import { preloadModules } from './preload.js';
 import { rulesField, fillRules, chosenRules, ruleSets, rolloutLine, springIsDefault } from './rulesets.js';
 
 const main = document.getElementById('main');
@@ -15,7 +16,7 @@ function route() {
   teardown = null;
   const hash = location.hash || '#/';
   // A match id, or the name a bot gave its match.
-  const m = hash.match(/^#\/match\/([0-9a-fA-F-]{36}|[A-Za-z0-9_-]{3,32})\/?$/);
+  const m = hash.match(/^#\/match\/([0-9a-fA-F-]{36}|[A-Za-z0-9_-]{3,32})\/?(?:\?t=(\d{1,7}))?$/);   // ?t=: a replay's tick
   const account = /^#\/account(\/|\?|$)/.test(hash);
   const recaps = hash.match(/^#\/recaps(?:\/([0-9a-fA-F-]{36}))?\/?$/);
   const achievements = /^#\/achievements\/?$/.test(hash);
@@ -36,7 +37,7 @@ function route() {
   // The battle view uses the whole screen; the home page keeps a readable width.
   main.classList.toggle('wide', Boolean(m));
   if (m) {
-    teardown = mountMatch(main, m[1]);
+    teardown = mountMatch(main, m[1], Number(m[2] ?? 0));
   } else if (account) {
     teardown = mountLazy(() => import('./account.js'), (m) => m.mountAccount(main, showAccountLink));
   } else if (recaps) {
@@ -58,9 +59,11 @@ function route() {
   } else if (blocks) {
     // Block Bot's code (and the rules it fetches) loads only when one of its pages opens.
     const page = blocks[1] ? { page: blocks[1], id: blocks[2] } : blocks[3] ? { page: 'import', program: blocks[4] } : null;
+    preloadModules(import.meta.url, './blocks/index.js');
     teardown = mountLazy(() => import('./blocks/index.js'), (m) => m.mountBlocks(main, page));
   } else if (pickup) {
     // The Pick-up Game: the phone page, or the booth's big screen.
+    preloadModules(import.meta.url, pickup[1] ? './pickup/screen.js' : './pickup/index.js');
     teardown = pickup[1]
       ? mountLazy(() => import('./pickup/screen.js'), (m) => m.mountScreen(main))
       : mountLazy(() => import('./pickup/index.js'), (m) => m.mountPickup(main));
@@ -97,16 +100,17 @@ topbar.querySelector('nav').addEventListener('click', (e) => { if (e.target.clos
  * A match page: league matches (played in heats) get the queue / heats / scoreboard page, every other
  * match the battle view.
  */
-function mountMatch(root, key) {
+function mountMatch(root, key, tick = 0) {
   const byId = /^[0-9a-fA-F-]{36}$/.test(key);
   // Nearly every match is a battle: its code comes down alongside the summary that says which it is.
+  preloadModules(import.meta.url, './spectate.js');
   const battle = import('./spectate.js');
   battle.catch(() => {});   // reported by mountLazy below, if it's the page that's wanted
   return mountLazy(async () => {
     const summary = await api(byId ? `/api/v1/matches/${key}` : `/api/v1/matches/named/${encodeURIComponent(key)}`)
       .catch(() => null);   // the battle view explains a missing match
     return summary?.heats ? { league: await import('./league.js'), summary } : { battle: await battle };
-  }, (m) => (m.league ? m.league.mountLeague(root, m.summary) : m.battle.mountSpectate(root, key)));
+  }, (m) => (m.league ? m.league.mountLeague(root, m.summary) : m.battle.mountSpectate(root, key, { tick })));
 }
 
 /**

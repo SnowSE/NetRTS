@@ -2,9 +2,10 @@
 // (more where more of them walk), and fires and shells leave scorch marks. Both live in one texture over
 // the map, four texels to a tile, that the ground and the grass read (terrain.js, grass.js), so a match's
 // history shows on the field: the roads between bases, the worn yards around mines, the burned ground
-// where a base fell.
+// where a base fell. A third mark is there from the start and stays: the yard around each base, worn bare
+// before the match began.
 import * as THREE from 'three';
-import { hash2 } from './noise.js';
+import { hash2, noise2 } from './noise.js';
 
 const RES = 4;              // texels per tile
 const UPLOAD_EVERY = 0.2;   // seconds between texture uploads
@@ -73,6 +74,24 @@ export class GroundMarks {
       }
     }
     this.dirty = true;
+  }
+
+  /**
+   * The yard of a base at (x, z), about r tiles across: bare in the middle where everyone crosses it,
+   * breaking up into patches toward the grass. It's the texture's blue, set once; a replay scrub leaves it.
+   */
+  wearYard(x, z, r, seed) {
+    const R = r * RES, cx = x * RES - 0.5, cz = z * RES - 0.5;
+    for (let tz = Math.max(0, Math.floor(cz - R)); tz <= Math.min(this.h - 1, Math.ceil(cz + R)); tz++) {
+      for (let tx = Math.max(0, Math.floor(cx - R)); tx <= Math.min(this.w - 1, Math.ceil(cx + R)); tx++) {
+        const d = Math.hypot(tx - cx, tz - cz) / R;
+        const patchy = noise2(tx * 0.22, tz * 0.22, seed) * 0.7 + noise2(tx * 0.6, tz * 0.6, seed + 1) * 0.3;
+        const k = Math.min(1, Math.max(0, (1.15 - d * 1.4) * (0.3 + patchy * 1.1))) * 0.75;
+        const i = (tz * this.w + tx) * 4 + 2;
+        this.data[i] = Math.max(this.data[i], k * 255);
+      }
+    }
+    this.texture.needsUpdate = true;
   }
 
   /** Send changes to the GPU, at most a few times a second. */

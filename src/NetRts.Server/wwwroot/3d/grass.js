@@ -1,6 +1,7 @@
 // 3D match view: grass on the valley floor. Small tufts of a few blades, thick in the meadows and thin on
 // dry ground, swaying in the wind. They read the ground marks (groundmarks.js): where units have worn a
-// path the grass is trodden flat, and where fire has been it's gone.
+// path the grass is trodden flat, and where fire has been it's gone. Wildflowers grow in patches in the
+// meadows, drawn the same way.
 //
 // The field is cut into square chunks, each its own instanced mesh. A chunk off screen isn't drawn at all,
 // and a chunk far from the camera shows only part of its tufts, so the grass can be dense and fine where
@@ -18,6 +19,8 @@ const EDGE = 4;           // tiles of grass past the field's edge
 const NEAR = 18;          // tiles from the camera within which a chunk shows all its tufts...
 const FAR = 60;           // ...thinning to FAR_SHARE of them at this distance and beyond
 const FAR_SHARE = 0.3;
+// Sanpete's wildflowers: yarrow, mule's ears, lupine, paintbrush.
+const FLOWERS = ['#e6e1d2', '#e8c53a', '#8e7fdc', '#dc5338'];
 
 /** How much of a meadow (0 bare .. 1 lush) the ground is at a spot: the grass grows by it, and the ground under it is greener (terrain.js). */
 export const meadowAt = (x, z, seed) => fbm(x * 0.11, z * 0.11, seed + 77);
@@ -41,24 +44,48 @@ function tuftGeometry() {
   return mergeGeometries(blades);
 }
 
+/** A few wildflowers: each a thin stem with a small flat head on top, which takes the color of its patch. */
+function flowerGeometry() {
+  const pos = [], col = [], nrm = [];
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.2 + 0.4, x = Math.cos(a) * 0.045 * i, z = Math.sin(a) * 0.045 * i, h = 0.1 + (i % 2) * 0.035, r = 0.022 - i * 0.003;
+    pos.push(x - 0.004, 0, z, x + 0.004, 0, z, x, h, z);
+    for (let k = 0; k < 3; k++) col.push(0.32, 0.4, 0.28);
+    // The head: a small square on its corner, tipped a little toward the south.
+    const head = [[-r, 0], [0, r], [r, 0], [-r, 0], [r, 0], [0, -r]];
+    for (const [dx, dz] of head) { pos.push(x + dx, h + dz * 0.3, z + dz); col.push(1, 1, 1); }
+    for (let k = 0; k < 9; k++) nrm.push(0, 1, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  return g;
+}
+
 function grassMaterial(terrain) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   const u = terrain.uniforms;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uMarks: u.uMarks, uMapSize: u.uMapSize, uTime: u.uTime });
+    Object.assign(sh.uniforms, { uMarks: u.uMarks, uMapSize: u.uMapSize, uTime: u.uTime, uVis: u.uVis, uVisOn: u.uVisOn });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uMarks; uniform vec2 uMapSize; uniform float uTime;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uMarks; uniform vec2 uMapSize; uniform float uTime; uniform sampler2D uVis; uniform float uVisOn;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           vec4 root = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           vec2 m = root.xz / uMapSize;
           float inMap = step(0.0, m.x) * step(0.0, m.y) * step(m.x, 1.0) * step(m.y, 1.0);
-          vec2 mk = texture2D(uMarks, m).rg * inMap;
-          // Trodden flat on a path; burned away.
-          float keep = (1.0 - smoothstep(0.12, 0.55, mk.r)) * (1.0 - smoothstep(0.05, 0.3, mk.g));
+          vec3 mk = texture2D(uMarks, m).rgb * inMap;
+          // Trodden flat on a path or in a base's yard; burned away.
+          float keep = (1.0 - smoothstep(0.12, 0.55, max(mk.r, mk.b))) * (1.0 - smoothstep(0.05, 0.3, mk.g));
           transformed.y *= keep;
           float sway = sin(uTime * 1.5 + root.x * 0.7 + root.z * 0.45) + 0.45 * sin(uTime * 2.6 + root.x * 1.9 - root.z * 0.8);
           transformed.xz += vec2(0.7, 0.35) * sway * 0.12 * position.y * keep;
+          // Under the fog of war the grass dims with the ground it stands on (surface.js).
+          if (uVisOn > 0.5 && inMap > 0.5) {
+            float gray = dot(vColor.rgb, vec3(0.3, 0.59, 0.11));
+            vColor.rgb = mix(vec3(gray) * vec3(0.32, 0.36, 0.45), vColor.rgb, texture2D(uVis, m).r);
+          }
         }`);
   };
   mat.customProgramCacheKey = () => 'netrts-grass';
@@ -116,7 +143,10 @@ function plant(terrain) {
       let dens = smoothstep(0.3, 0.6, meadow) * 0.85 + 0.15 - dry * 0.5;
       if (starts.some((p) => Math.hypot(p.x + 0.5 - jx, p.y + 0.5 - jz) < 2.5)) dens *= 0.35;
       if (R() > dens) continue;
-      items.push({ x: jx, y: height, z: jz, s: 0.7 + R() * 0.7, r: R() * Math.PI * 2, meadow, dry });
+      // Flowers keep to the lush meadows, in drifts, each drift mostly one color.
+      const drift = meadow > 0.52 ? fbm(jx * 0.4, jz * 0.4, seed + 123) : 0;
+      const flower = drift > 0.6 && R() < (drift - 0.6) * 3 ? 1 + Math.floor((fbm(jx * 0.13, jz * 0.13, seed + 131) * 9 + R() * 1.2) % FLOWERS.length) : 0;
+      items.push({ x: jx, y: height, z: jz, s: 0.7 + R() * 0.7, r: R() * Math.PI * 2, meadow, dry, flower });
     }
   }
   for (let i = items.length - 1; i > 0; i--) {
@@ -142,15 +172,22 @@ export class Grass {
       list.push(it);
     }
     this.geo = tuftGeometry();
+    this.flowers = flowerGeometry();
     this.mat = grassMaterial(terrain);
+    const petals = FLOWERS.map((hex) => new THREE.Color(hex));
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const c = new THREE.Color(), lush = new THREE.Color('#4f7a2c'), fresh = new THREE.Color('#7da343'), straw = new THREE.Color('#a39a58');
-    for (const items of byChunk.values()) {
-      const mesh = new THREE.InstancedMesh(this.geo, this.mat, items.length);
+    // A chunk's grass is one mesh and its flowers, if it has any, another.
+    const lots = [];
+    for (const items of byChunk.values()) lots.push(items.filter((it) => !it.flower), items.filter((it) => it.flower));
+    for (const items of lots) {
+      if (!items.length) continue;
+      const mesh = new THREE.InstancedMesh(items[0].flower ? this.flowers : this.geo, this.mat, items.length);
       items.forEach((it, i) => {
         m.compose(v.set(it.x, it.y - 0.01, it.z), q.setFromAxisAngle(up, it.r), s.set(it.s, it.s * (0.8 + it.meadow * 0.6), it.s));
         mesh.setMatrixAt(i, m);
-        c.copy(lush).lerp(fresh, smoothstep(0.35, 0.7, it.meadow)).lerp(straw, it.dry * 0.8);
+        if (it.flower) c.copy(petals[it.flower - 1]);
+        else c.copy(lush).lerp(fresh, smoothstep(0.35, 0.7, it.meadow)).lerp(straw, it.dry * 0.8);
         mesh.setColorAt(i, c);
       });
       mesh.receiveShadow = true;
@@ -183,6 +220,7 @@ export class Grass {
   dispose() {
     for (const k of this.chunks) k.mesh.dispose();
     this.geo.dispose();
+    this.flowers.dispose();
     this.mat.dispose();
   }
 }

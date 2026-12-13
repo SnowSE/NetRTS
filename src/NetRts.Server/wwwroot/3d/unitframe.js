@@ -19,6 +19,8 @@ const REACH = 3, REACH_FIGHTING = 7;
 const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3(), sc = new THREE.Vector3();
 const ringCol = new THREE.Color(), inShot = new THREE.Frustum(), near = new THREE.Sphere();
 const limbs3 = [0, 0, 0], bow2 = [0, 0];
+const LIE_MS = 4600;   // how long the fallen stay on the field
+const fallen = new THREE.Color();
 const limbs = (a, b, c) => { limbs3[0] = a; limbs3[1] = b; limbs3[2] = c; return limbs3; };
 const bow = (raise, pull) => { bow2[0] = raise; bow2[1] = pull; return bow2; };
 const NONE = [];
@@ -112,7 +114,7 @@ export function updateUnits(view, now, dt) {
   const camPos = view.camera.position;
   const k = 1 - Math.exp(-12 * dt);
   const rt = now - view.lag;   // the moment the picture is showing
-  const positions = view.positions, T = view.terrain;
+  const positions = view.positions, T = view.terrain, crowd = view.crowd;
   const frame = view.frameNo = (view.frameNo ?? 0) + 1;
   const winner = winnerSlot(view.state);
   for (const a of view.units.values()) {
@@ -152,6 +154,14 @@ export function updateUnits(view, now, dt) {
     // Out of the picture, and too far out for its shadow or its arrows to reach in: nothing to pose or draw.
     const ground = T.groundAt(p.x, p.z);
     if (!inShot.intersectsSphere(near.set(v.set(p.x, ground + 0.3, p.z), u.activity === 'Attacking' ? REACH_FIGHTING : REACH))) { a.unseen = true; continue; }
+    if (crowd.has(a.id)) {
+      // Far from the camera: the crowd draws its body (crowd.js). Its ring and its icon are still placed here.
+      const def = view.unitDef(u), team = teamOf(u.owner), s = (def.scale || 1) * view.unitScale * view.farScale;
+      m.compose(v.set(p.x, ground + 0.02, p.z), q.identity(), sc.set(s, 1, s));
+      view.rings.add(m, ringCol.copy(team));
+      view.icons.push(p.x, ground + def.height * s + 0.3, p.z, team, iconShape(u.type));
+      continue;
+    }
     const speed = Math.sqrt(p.vx * p.vx + p.vz * p.vz) * 1000 * view.timeScale;   // tiles per second, as seen on screen
     const moving = speed > 0.35;
     const working = !moving && (u.activity === 'Gathering' || u.activity === 'Building');
@@ -377,18 +387,38 @@ export function updateUnits(view, now, dt) {
     }
   }
 
-  // The fallen topple over and sink away.
-  view.corpses = view.corpses.filter((c) => now - c.t0 < 2600);
+  // The fallen go down each in their own way, lie where they fell for a while, then sink away.
+  view.corpses = view.corpses.filter((c) => now - c.t0 < LIE_MS);
   for (const c of view.corpses) {
     const t = (now - c.t0) / 1000;
-    const fall = Math.min(1, t / 0.35);
-    const y = T.groundAt(c.x, c.z) - Math.max(0, t - 1.2) * 0.25;
-    // Face the blow and topple away from it; a wrecked siege engine only slumps.
     const def = view.unitDef(c.a.u);
-    e.set(-fall * (def.vehicle ? 0.25 : Math.PI / 2 * 0.95), c.away + Math.PI, 0);
-    const s = (def.scale || 1) * (c.a.scale || 1) * view.farScale;
-    m.compose(v.set(c.x, y, c.z), q.setFromEuler(e), sc.set(s, s, s));
-    view.unitLayer(def).push(m, teamOf(c.a.u.owner).clone().multiplyScalar(0.5));
+    const s = (def.scale || 1) * (c.a.scale || 1) * view.unitScale * view.farScale;
+    let x = c.x, z = c.z, y = T.groundAt(c.x, c.z) - Math.max(0, t - (LIE_MS / 1000 - 1.4)) * 0.25;
+    let limbsNow = null;
+    if (def.vehicle) {
+      // A wrecked siege engine only slumps.
+      e.set(-Math.min(1, t / 0.35) * 0.25, c.away + Math.PI, 0);
+    } else {
+      // Falling speeds up like a fall does, and the body settles with a small bounce.
+      const way = c.a.id % 4, over = way === 3 ? 0.55 : 0.42;
+      const f = Math.min(1, t / over), down = f * f;
+      const land = t > over && t < over + 0.22 ? Math.sin(((t - over) / 0.22) * Math.PI) * 0.07 : 0;
+      const flat = (down - land) * Math.PI / 2 * 0.95;
+      const sinA = Math.sin(c.away), cosA = Math.cos(c.away);
+      let slide = 0.06 * f;
+      if (way === 0) e.set(-flat, c.away + Math.PI, 0);                        // topples back from the blow
+      else if (way === 1) {                                                    // knocked off its feet
+        slide = 0.32 * (1 - (1 - f) * (1 - f));
+        y += Math.sin(f * Math.PI) * 0.1 * s;
+        e.set(-flat, c.away + Math.PI, 0);
+      } else if (way === 2) e.set(0, c.away + Math.PI + down * 1.3, (c.a.id % 8 < 4 ? 1 : -1) * flat);   // spins and drops on its side
+      else { y -= Math.sin(Math.min(1, f * 2) * Math.PI) * 0.03 * s; e.set(flat * 0.95, c.away + Math.PI, 0); slide = -0.05 * f; }   // knees give, face down
+      x += sinA * slide; z += cosA * slide;
+      // Arms and legs fly as it goes over and stay sprawled where they land.
+      limbsNow = limbs(Math.min(t, over) * 16 + c.a.id, 0.55 - 0.25 * f, 0.9 - 0.3 * f);
+    }
+    m.compose(v.set(x, y, z), q.setFromEuler(e), sc.set(s, s, s));
+    view.unitLayer(def).push(m, fallen.copy(teamOf(c.a.u.owner)).multiplyScalar(0.5), 0, NO_CUT, limbsNow);
   }
   for (const l of view.uLayers.values()) l.end();
   view.icons.end();

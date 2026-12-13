@@ -62,7 +62,18 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | A tick's spectator frame (serialized and gzipped once, the same bytes to every watcher) | `Matches/SpectatorFrames.cs` | `MatchHost.GetSpectatorFrame`; `matchfeed.js` asks for `fog` only when a page needs it |
 | 3D view on a page | `wwwroot/3d/mount.js` `mount3d` | |
 | Whether a computer is too weak to open in 3D | `wwwroot/3d/pace.js` `weakDevice` | `mount.js` `suits3d`, the view's first rung |
-| Every unit, every frame (pose, culling, the unit record) | `wwwroot/3d/unitframe.js` | `view.js` calls `updateUnits`; where the director looks is `3d/director.js` |
+| Every unit, every frame (pose, culling, the unit record) | `wwwroot/3d/unitframe.js` | `view.js` calls `updateUnits`; where the director looks is `3d/director.js`; the limbs' joints are `POSE` in `3d/material.js` |
+| Where a unit stands (a tile's units spread into a crowd, off cliffs and buildings) | `wwwroot/3d/formation.js` `Formation.place` | `view.js` `setState`, once a tick |
+| Units far from the camera (their paths go to the graphics card once a tick; the vertex shader walks them) | `wwwroot/3d/crowd.js` `Crowd` | the shader half is the `crowd` option of `entityMaterial` in `3d/material.js`; `unitframe.js` skips their bodies |
+| Buildings, frame by frame (rising, damage, collapse, ruins) and siege shots | `wwwroot/3d/buildingframe.js` | debris is `3d/debris.js`; the damaged look is `SAG` and the hurt code in `3d/material.js` |
+| The instanced mesh units and buildings are drawn with, and what its per-instance values carry | `wwwroot/3d/instances.js` `Instances` | the entity shader is at WebGL's sixteen attributes: pack values, don't add one |
+| Smoke, fire, sparks (the particle pool and its sprites) | `wwwroot/3d/particles.js` | `3d/effects.js` composes them into explosions, hits and fires |
+| The ground's surface (grass, earth and rock pictures, the ground shader) | `wwwroot/3d/surface.js` | `3d/terrain.js` builds the mesh; marks on it are `3d/groundmarks.js` |
+| Shade baked into a model's colors | `wwwroot/3d/shade.js` `bakeShade` | buildings, scenery, landmarks; units through `unitShade` in `3d/models.js` |
+| Trees, rocks and brush around and on the field; the lake | `wwwroot/3d/scenery.js`, `wwwroot/3d/water.js` | |
+| Sun, sky and time of day (`MOODS`) | `wwwroot/3d/atmosphere.js` | lights that fires and blasts cast are `3d/lights.js` |
+| The match page's minimap, replay-bar marks, graphs, end screen and intro | `wwwroot/matchminimap.js`, `matchreplaybar.js` + `matchmoments.js`, `matchseries.js` + `matchgraph.js`, `matchend.js` + `matchstory.js`, `matchintro.js` | `spectate.js` mounts them; their styles are `match.css` |
+| A page's own stylesheet (added once, awaited before the page shows) | `wwwroot/util.js` `pageStyles` | the match page, Block Bot's canvas, Stats, the Pick-up Game |
 | Clock, progress bar, building details | `wwwroot/matchui.js` | |
 | Block Bot rule editing (sessions, saving, limits, moves, undo/redo) | `wwwroot/blocks/editor-core.js` `EditorCore` | the styles extend it: cards `rule-editor.js`, drag-and-drop `block-editor.js`, and the cockpit's phone Rules tab `phone-editor.js`, picked in `editors.js` |
 | Block Bot block words, inputs and choices | `wwwroot/blocks/editor-parts.js` | both editor styles draw from it |
@@ -71,6 +82,8 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | A strategy as code (the edit page's Python / C# download) | rules: `wwwroot/blocks/python.js`, `csharp.js`; bots: `wwwroot/blocks/export/*.txt` | `BlockExportTests`: every block kind has code, every call is on the bot, the bots parse/build |
 | Page lifetime (timers, listeners, late replies; `every` for a poll, which rests while the tab is hidden) | `util.js` `mountScope` | |
 | The site's file addresses and how long a browser keeps them (`/v/{version}/`) | `VersionedAssets.cs` | `index.html` names its files plainly; the server puts them under the version |
+| What a module imports, so its files are fetched side by side (`modulepreload`) | `ModuleGraph.cs` reads it from the files; `VersionedAssets` puts it in the page | `wwwroot/preload.js` `preloadModules`, called just before an `import()` of a deep page (`app.js`, `3d/mount.js`); `ModuleGraphTests` |
+| A finished match's recorded frames (fetched and cut into lines in a worker, parsed one at a time) | `wwwroot/framechunks.js` `loadFrames` | the replay (`spectate.js`) and its graphs (`matchseries.js`) |
 | Bottom sheets and toast on a phone | `wwwroot/sheets.js` `createSheets` (styles in `styles.css`, colors from `--sh-*`) | the Pick-up Game, Block Bot's phone editor |
 | Browser storage | `wwwroot/storage.js` (API keys in sessionStorage unless the player opts in) | |
 | Player names, ranking, `fmt`, `downloadJson`, `botLabel` | `wwwroot/util.js` | |

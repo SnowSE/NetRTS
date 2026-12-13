@@ -12,15 +12,20 @@
  * the sun: on a weak GPU, shadows a frame or two behind are worth it); grass: share of the tufts shown;
  * dof: the director's depth of field, from High up: it is a screen-sized blur (a tenth of a frame on a
  * laptop GPU), and on Medium turning it on when the director starts used to push the picture down to Low.
+ * lights: how many small lights (blasts, fires, windows after dark: lights.js) the scene carries; each
+ * costs every lit pixel a little whether it is lit or dark, about 0.1 ms a light at 2528x1568 on a laptop
+ * GPU. Every different number is another copy of some fifty shaders to build (two to three seconds of
+ * work), so the rungs share two: none and six. fxaa: the one-pass anti-aliasing, on the rungs that can't
+ * afford smaa's three.
  */
 export const RUNGS = [
-  { name: 'Low', scale: 0.5, cap: 1, bloom: false, smaa: false, ao: 0, dof: false, shadow: 1024, shadowEvery: 3, grass: 0 },
-  { name: 'Low', scale: 0.7, cap: 1, bloom: true, smaa: false, ao: 0, dof: false, shadow: 1024, shadowEvery: 2, grass: 0.2 },
-  { name: 'Medium', scale: 0.85, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.35 },
-  { name: 'Medium', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.5 },
-  { name: 'High', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.6 },
-  { name: 'High', scale: 1, cap: 2, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.7 },
-  { name: 'Ultra', scale: 1.25, cap: 2.5, bloom: true, smaa: true, ao: 1, dof: true, shadow: 4096, shadowEvery: 1, grass: 1 },
+  { name: 'Low', scale: 0.5, cap: 1, bloom: false, smaa: false, fxaa: true, ao: 0, dof: false, shadow: 1024, shadowEvery: 3, grass: 0, lights: 0 },
+  { name: 'Low', scale: 0.7, cap: 1, bloom: true, smaa: false, fxaa: true, ao: 0, dof: false, shadow: 1024, shadowEvery: 2, grass: 0.2, lights: 0 },
+  { name: 'Medium', scale: 0.85, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.35, lights: 6 },
+  { name: 'Medium', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.5, lights: 6 },
+  { name: 'High', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.6, lights: 6 },
+  { name: 'High', scale: 1, cap: 2, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.7, lights: 6 },
+  { name: 'Ultra', scale: 1.25, cap: 2.5, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 1, lights: 6 },
 ];
 
 /** What a viewer can pick, in the order the quality button steps through: Auto climbs as high as the computer stays smooth; the others are a ceiling. */
@@ -116,13 +121,34 @@ export class FramePace {
  * memory or less, or a phone or tablet.
  */
 export function weakDevice(gl) {
-  let gpu = '';
-  try {
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
-    gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  } catch { /* no details */ }
+  const gpu = gpuName(gl);
   if (/swiftshader|llvmpipe|softpipe|basic render/i.test(gpu)) return true;
   if (/intel/i.test(gpu) && !/arc|iris\(?r?\)? xe/i.test(gpu)) return true;
   const phone = window.matchMedia?.('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
   return phone || (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 8) <= 4;
+}
+
+/** The graphics chip's name as the browser gives it ('' when it gives none). */
+function gpuName(gl) {
+  try {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  } catch { return ''; }
+}
+
+/**
+ * Whether a phone or tablet can open in 3D without being asked (mount.js suits3d). weakDevice still calls
+ * it weak, so it starts on the Low rung and climbs only if frames come easily. A guess from names: a
+ * flagship graphics chip of the last few years (Adreno 640 and up, Mali-G76 and up, Immortalis, Xclipse)
+ * with eight cores and 8 GB where Android says so; an iPhone or iPad with a 3x screen or a tablet's
+ * width, since Safari names neither its chip nor its memory. Not tried on a real phone.
+ */
+export function capablePhone(gl) {
+  if (!window.matchMedia?.('(pointer: coarse)').matches) return false;
+  const gpu = gpuName(gl);
+  if (/apple/i.test(gpu)) return (window.devicePixelRatio || 1) >= 3 || Math.min(screen.width, screen.height) >= 744;
+  if ((navigator.hardwareConcurrency || 0) < 8 || (navigator.deviceMemory || 0) < 8) return false;
+  const adreno = Number(/adreno \(tm\) (\d{3})\b/i.exec(gpu)?.[1] ?? 0);
+  const mali = Number(/mali-g(\d{2,3})\b/i.exec(gpu)?.[1] ?? 0);
+  return adreno >= 640 || (mali >= 76 && mali < 100) || mali >= 610 || /immortalis|xclipse/i.test(gpu);
 }

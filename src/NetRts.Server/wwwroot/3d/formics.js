@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { col, K, Builder, cyl, ball, cone, box } from './kit.js';
 import { houseBot } from '../util.js';
+import { unitShade } from './models.js';
 
 const C = {
   chitin: col('#2a241e'), shell: col('#4a3d2e'), sheen: col('#55643a'), eye: col('#3fd11f'),
@@ -168,10 +169,10 @@ function siegeBeetle() {
 /** The Formics' unit models, shaped like the theme's (buildModels): geometry, health-bar height, scale. */
 export function formicUnits() {
   return {
-    Worker: { geo: drone(), height: 0.44, scale: 0.95 },
-    Soldier: { geo: warrior(), height: 0.46, scale: 1.2 },
-    Archer: { geo: spitter(), height: 0.48 },
-    Scout: { geo: flyer(), height: 0.5 },
-    Trebuchet: { geo: siegeBeetle(), height: 0.5, scale: 1.05, vehicle: true, muzzle: MUZZLE },
+    Worker: { geo: unitShade(drone()), height: 0.44, scale: 0.95 },
+    Soldier: { geo: unitShade(warrior()), height: 0.46, scale: 1.2 },
+    Archer: { geo: unitShade(spitter()), height: 0.48 },
+    Scout: { geo: unitShade(flyer()), height: 0.5 },
+    Trebuchet: { geo: unitShade(siegeBeetle()), height: 0.5, scale: 1.05, vehicle: true, muzzle: MUZZLE },
   };
 }

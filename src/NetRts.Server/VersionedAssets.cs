@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
@@ -12,6 +13,11 @@ namespace NetRts.Server;
 /// them, so a repeat visit asks for the page and nothing else, and a redeploy, which changes the version,
 /// changes every address at once: nobody is left on stale JavaScript.
 /// <para>
+/// The page also names every module its scripts import (modulepreload), so a first visit fetches them side
+/// by side instead of one round trip per import, and carries what each module fetched on demand will need
+/// (see <see cref="ModuleGraph"/>; wwwroot/preload.js asks for those when their turn comes).
+/// </para>
+/// <para>
 /// A file is only marked as keepable when the address carries this server's current version. Any other
 /// version (a tab opened before a deploy, an instance still on the old build) gets the file with
 /// "no-cache", so old content can never be pinned under a new address. The plain addresses (/app.js) still
@@ -23,6 +29,9 @@ public sealed partial class VersionedAssets
     public const string Prefix = "/v/";
     public const string Immutable = "public, max-age=31536000, immutable";
     public const string Revalidate = "no-cache";
+
+    /// <summary>The id of the page's JSON for preload.js: { under, files, needs: { module: [index into files, …] } }.</summary>
+    public const string ModuleNeedsId = "module-needs";
 
     /// <summary>Files up to this size count by content; larger ones (the voices) by their length.</summary>
     private const long HashContentUpTo = 1024 * 1024;
@@ -148,10 +157,50 @@ public sealed partial class VersionedAssets
 
         var under = $"{Prefix}{version}/";
         var html = File.ReadAllText(index);
+        var graph = ModuleGraph.Read(_root, html);
+        var scripts = PageFile().Matches(html).Where(m => m.Groups[1].Value.StartsWith("<script", StringComparison.Ordinal)).Select(m => m.Groups[2].Value).ToList();
         html = PageFile().Replace(html, m => $"{m.Groups[1].Value}{under}{m.Groups[2].Value}");
         html = ImportMap().Replace(html, m => m.Value.Replace("\"./", $"\"{under}", StringComparison.Ordinal));
+        html = WithModuleNeeds(html, graph, scripts, under);
         var etag = $"\"{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(html)))[..16]}\"";
         return (html, etag);
+    }
+
+    /// <summary>
+    /// Ahead of the page's first module script (and so after its import map): a modulepreload for every
+    /// module those scripts import, and, as JSON, what each module fetched on demand needs.
+    /// </summary>
+    private static string WithModuleNeeds(string html, ModuleGraph graph, IReadOnlyList<string> scripts, string under)
+    {
+        var first = html.IndexOf("<script type=\"module\"", StringComparison.Ordinal);
+        var loaded = graph.WithImports(scripts);
+        if (first < 0 || loaded.Count == 0)
+        {
+            return html;
+        }
+
+        var added = new StringBuilder();
+        foreach (var path in loaded.Except(scripts, StringComparer.Ordinal))
+        {
+            added.Append($"<link rel=\"modulepreload\" href=\"{under}{path}\">\n  ");
+        }
+
+        var onDemand = graph.OnDemand(loaded);
+        if (onDemand.Count > 0)
+        {
+            // Each file is named once and the lists point into that: Block Bot and the 3D view share a good deal.
+            var files = onDemand.Values.SelectMany(needs => needs).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            var at = files.Select((file, i) => (file, i)).ToDictionary(f => f.file, f => f.i, StringComparer.Ordinal);
+            var needs = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+            foreach (var (module, itsNeeds) in onDemand)
+            {
+                needs[module] = itsNeeds.Select(file => at[file]).ToArray();
+            }
+
+            added.Append($"<script type=\"application/json\" id=\"{ModuleNeedsId}\">{JsonSerializer.Serialize(new { under, files, needs })}</script>\n  ");
+        }
+
+        return html.Insert(first, added.ToString());
     }
 
     /// <summary>A stylesheet or module script the page names beside itself (not one with a scheme or a leading slash).</summary>

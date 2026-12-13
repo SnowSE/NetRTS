@@ -1,28 +1,14 @@
 // #/stats: the game by the numbers. Every match from the archive (live, refreshed every few minutes) to
 // explore by bot, the race for most wins, the records, and how the server held up (its telemetry, read
 // each morning through the end of yesterday).
-import { api, esc, mountScope, setTitle } from '../util.js';
+import { api, esc, mountScope, setTitle, pageStyles } from '../util.js';
 import { shape, num, labelDay, makeTip } from './data.js';
 import { exploreHtml, mountExplore } from './explore.js';
 import { recordsHtml, mountRecords } from './records.js';
 import { hoodHtml, mountHood } from './hood.js';
 
-/** The page's stylesheet, added once; resolves when it has been applied (or can't be had). */
-function loadStyles() {
-  let link = document.querySelector('link[data-stats-css]');
-  if (link?.sheet) return Promise.resolve();
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = new URL('./stats.css', import.meta.url).href;
-    link.dataset.statsCss = '';
-    document.head.append(link);
-  }
-  return new Promise((resolve) => {
-    link.addEventListener('load', resolve, { once: true });
-    link.addEventListener('error', resolve, { once: true });
-  });
-}
+/** The page's stylesheet; resolves when it has been applied (or can't be had). */
+const loadStyles = () => pageStyles(new URL('./stats.css', import.meta.url).href);
 
 export function mountStats(main) {
   const scope = mountScope();

@@ -1,0 +1,190 @@
+/* The match page's presentation, loaded with the page (spectate.js): the replay bar's marks, the graph in
+   the side column, the 3D view's minimap, the title card, and the end screen. The page's layout itself is
+   in styles.css. */
+
+/* ---------- replay bar: the scrubber with the match's moments under it */
+.replay-track { flex: 1 1 200px; min-width: 140px; display: grid; gap: 1px; align-self: center; }
+.replay-track .replay-scrub { width: 100%; min-width: 0; margin: 0; flex: none; }
+/* As wide as the thumb's travel: half a thumb in from each end of the track. */
+.replay-marks { display: block; height: 12px; margin: 0 8px; cursor: pointer; }
+.scrub-marks { display: block; width: 100%; height: 100%; overflow: visible; }
+.mk-fight { fill: var(--danger); }
+.mk-out { stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.mk-razed { stroke: var(--muted); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.replay-fights { display: inline-flex; gap: 4px; }
+.replay-bar .replay-link { min-width: 4.8em; }
+@media (max-width: 480px) {
+  /* The speed and the link share the fights' row: the word "Speed" is still the drop-down's name. */
+  .match-page .replay-speed-label { font-size: 0; gap: 0; }
+  .match-page .replay-speed { font-size: 1rem; }
+}
+
+/* ---------- score and army over time */
+.match-graph { display: grid; gap: 8px; min-width: 0; }
+.graph-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.graph-head h2 { margin: 0; }
+.graph-pick { display: inline-flex; min-height: 28px; }
+.graph-pick button {
+  font: inherit; font-size: 0.8rem; line-height: 1.2; padding: 4px 10px; min-height: 28px; cursor: pointer;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+}
+.graph-pick button + button { margin-left: -1px; }
+.graph-pick button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.graph-box { background: var(--panel); border: 1px solid var(--line); padding: 8px 8px 6px; min-width: 0; }
+.mg-plot { position: relative; height: 150px; }
+.mg-plot svg { display: block; outline: none; touch-action: pan-y; }
+.mg-plot svg.seeks { cursor: pointer; }
+.mg-plot svg:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mg-plot [hidden] { display: none; }
+.mg-lines path { fill: none; stroke-width: 1.25; opacity: 0.45; stroke-linejoin: round; stroke-linecap: round; }
+.mg-lines path.lead { stroke-width: 2; opacity: 1; }
+.mg-grid line { stroke: var(--line); stroke-width: 1; }
+.mg-grid text { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.mg-bands rect { fill: var(--danger); opacity: 0.06; }
+.mg-now { stroke: var(--ink); stroke-width: 1; }
+.mg-cross { stroke: var(--muted); stroke-width: 1; }
+.mg-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; text-align: center; }
+.mg-tip {
+  position: absolute; top: 4px; z-index: 3; pointer-events: none; white-space: nowrap;
+  padding: 6px 9px; font-size: 0.78rem; line-height: 1.35;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+.mg-tip-t { font-weight: 700; margin-bottom: 2px; }
+.mg-tip-t .muted { font-weight: 400; }
+.mg-tip-row { display: grid; grid-template-columns: minmax(3.2em, auto) 14px 1fr; gap: 6px; align-items: center; }
+.mg-tip-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.mg-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.mg-legend {
+  list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-content: start; gap: 1px 12px;
+  font-size: 0.78rem; line-height: 1.4;
+}
+.mg-legend li { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.mg-legend .mg-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 11em; }
+.mg-legend b { font-variant-numeric: tabular-nums; }
+/* In the side column the legend has its room from the start, so the play-by-play under it never moves. */
+.match-graph .mg-legend { height: 4.5rem; overflow: hidden; }
+
+/* ---------- the minimap in a corner of the 3D view */
+.map-frame.has-minimap { --mini: clamp(124px, 14vw, 190px); }
+.map-frame.has-minimap.is-full { --mini: clamp(140px, 13vw, 230px); }
+.minimap { position: absolute; left: 22px; bottom: 22px; z-index: 2; display: grid; gap: 3px; justify-items: start; }
+.map-frame:not(.is-3d) .minimap, .map-frame.is-cinema .minimap { display: none; }   /* the director's cut is a film: no instruments */
+.minimap-field {
+  position: relative; width: var(--mini); height: calc(var(--mini) * var(--mini-ratio, 1)); overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 4px; background: #1f2a30;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 6px 20px rgba(0, 0, 0, 0.45);
+  touch-action: none; cursor: crosshair;
+}
+.minimap-field:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.minimap-field canvas, .minimap-field svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.minimap-field svg { pointer-events: none; overflow: hidden; }
+.minimap-cam { fill: rgba(255, 255, 255, 0.14); stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; paint-order: stroke; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
+.minimap-fold {
+  order: -1; font: inherit; font-size: 0.72rem; line-height: 1; padding: 4px 8px; cursor: pointer;
+  color: var(--ink); background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(4px);
+  border: 1px solid var(--line); border-radius: var(--radius-s);
+}
+.minimap-fold::after { content: " ▾"; }
+.minimap.folded .minimap-fold::after { content: " ▸"; }
+.minimap.folded .minimap-field { display: none; }
+/* The card of the unit being ridden along with keeps to the other corner, and the full-screen scoreboard stops above the minimap. */
+.map-frame.has-minimap .map3d-card { left: auto; right: 22px; }
+.map-frame.has-minimap.is-full.is-3d:not(.is-cinema) .fs-left { max-height: calc(100% - 78px - var(--mini) * var(--mini-ratio, 1)); }
+/* A phone: small, and in the top corner, since what the players say runs across the bottom. Full screen has
+   the scoreboard up there, so it sits above the captions instead. */
+@media (max-width: 560px) {
+  .map-frame.has-minimap, .map-frame.has-minimap.is-full { --mini: 96px; }
+  .minimap { left: 10px; top: 10px; bottom: auto; }
+  .minimap-fold { order: 1; }
+  .map-frame.is-full .minimap { top: auto; bottom: 92px; }
+  .map-frame.is-full .minimap-fold { order: -1; }
+  .map-frame.has-minimap .map3d-card { left: 22px; right: auto; }
+}
+
+/* ---------- the title card while the 3D view loads and for its first seconds */
+.match-intro {
+  position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 20px;
+  text-align: center; color: #f4f7f6; cursor: pointer; overflow: hidden;
+  transition: opacity 0.5s ease;
+}
+.match-intro[hidden] { display: none; }
+.match-intro::before {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse at center, #22323a 0%, #0b1114 80%);
+  transition: opacity 0.9s ease;
+}
+/* The view is drawn: it shows through, darkest at the edges, with the title still over it. */
+.match-intro.ready::before { opacity: 0.7; }
+/* The view's own name tags, captions and minimap wait for the card to go. */
+.map-frame.intro-on :is(.map3d-labels, .map3d-captions, .minimap, .result-pill) { visibility: hidden; }
+.match-intro.out { opacity: 0; pointer-events: none; }
+.mi-card { position: relative; display: grid; gap: 10px; justify-items: center; max-width: min(900px, 100%); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
+.mi-card p, .mi-card h2, .mi-card ul { margin: 0; }
+.mi-kicker { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.34em; text-transform: uppercase; color: #f2c14e; animation: go-spread 900ms cubic-bezier(.2, .8, .2, 1) both; }
+.mi-name { font-size: 1rem; opacity: 0.85; }
+.mi-versus {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 4px 16px;
+  font-size: clamp(1.7rem, 5.2vw, 3.4rem); font-stretch: 75%; line-height: 1.05; color: #fff;
+  animation: go-rise 600ms 120ms cubic-bezier(.2, .9, .25, 1.2) both;
+}
+.mi-side { padding-bottom: 4px; border-bottom: 5px solid var(--pc, transparent); }
+.mi-vs { font-size: 0.45em; letter-spacing: 0.2em; text-transform: uppercase; opacity: 0.7; }
+.mi-field { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; max-width: 720px; animation: go-fade 600ms 300ms ease-out both; }
+.mi-field li { font-size: 0.82rem; padding: 2px 8px 2px 7px; border-left: 4px solid var(--pc); background: rgba(255, 255, 255, 0.1); }
+.mi-map { font-size: 0.95rem; opacity: 0.85; animation: go-fade 600ms 350ms ease-out both; }
+.mi-skip { font-size: 0.8rem; opacity: 0.7; min-height: 1.3em; }
+.match-intro.ready .mi-wait, .match-intro:not(.ready) .mi-go { display: none; }
+@media (max-width: 560px) {
+  .match-intro { padding: 8px; }
+  .mi-card { gap: 6px; }
+  .mi-versus { font-size: 1.3rem; gap: 2px 10px; }
+  .mi-side { border-bottom-width: 3px; padding-bottom: 2px; }
+  .mi-map, .mi-skip { font-size: 0.78rem; }
+  .mi-field li { font-size: 0.72rem; }
+  .mi-field { gap: 4px 5px; }
+}
+
+/* ---------- the end of the match, over the page */
+.match-page .gameover { position: fixed; z-index: 60; padding: 16px; overflow: hidden; }
+.match-page .go-card { width: min(640px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+.match-page .go-card:has(.go-cols.two) { width: min(1080px, 100%); }
+.go-cols { display: grid; gap: 16px 22px; }
+.go-cols.two { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
+.go-col { display: grid; gap: 14px; min-width: 0; }
+.go-graph h3, .go-story h3 { margin: 0 0 6px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.go-graph .graph-box { background: var(--panel-2); border-color: transparent; }
+.go-graph .mg-plot { height: 128px; }
+.go-story ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.go-story li > * {
+  display: grid; grid-template-columns: 3.6em minmax(0, 1fr); gap: 10px; align-items: baseline; width: 100%;
+  font: inherit; text-align: left; color: var(--ink); background: var(--panel-2); border: 1px solid transparent; padding: 6px 10px;
+}
+.go-story button { cursor: pointer; }
+.go-story button:hover { border-color: var(--muted); }
+.go-mt { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.go-ml { display: grid; min-width: 0; }
+.go-ml span { font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+/* What to do next stays in reach however long the table is. */
+.match-page .go-actions { position: sticky; bottom: 0; z-index: 1; padding: 12px 0 16px; background: var(--panel); border-top: 1px solid var(--line); }
+.go-next:empty { display: none; }
+.go-in .go-graph, .go-in .go-story { animation: go-fade 500ms 700ms ease-out both; }
+@media (max-width: 900px) {
+  .go-cols.two { grid-template-columns: minmax(0, 1fr); }
+  /* A long table in one column: the rows keep to name, score and bar, so the graphs aren't a mile down. */
+  .go-board:has(.go-row:nth-child(7)) .go-chips { display: none; }
+}
+@media (max-width: 560px) { .match-page .gameover { padding: 8px; } .match-page .go-card { max-height: calc(100dvh - 16px); } }
+@media (prefers-reduced-motion: reduce) { .go-in .go-graph, .go-in .go-story { animation: none; } }
+
+/* The way back to the end screen once it is closed: a button over the top of the map. */
+.result-pill {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 3;
+  max-width: calc(100% - 28px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: inherit; font-size: 0.9rem; padding: 6px 14px; cursor: pointer; color: var(--ink);
+  background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(4px);
+  border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.result-pill[hidden] { display: none; }
+.result-pill b { margin-left: 8px; text-decoration: underline; }
+.map-frame.is-full.is-cinema .result-pill { top: calc(6.5% + 18px); }
+@media (max-width: 760px) { .map-frame.is-full .result-pill { top: auto; bottom: 14px; } }

@@ -1,9 +1,13 @@
 // Starting the 3D view on a page (the spectator's 3D mode, the Block Bot cockpit). three.js is big, so
 // view.js and audio.js load only when a page asks for them; this module itself imports neither.
 import { SNOW } from '../lore.js';
-import { weakDevice } from './pace.js';
+import { preloadModules } from '../preload.js';
+import { weakDevice, capablePhone } from './pace.js';
 
-const load = () => Promise.all([import('./view.js'), import('./audio.js')]);
+const load = () => {
+  preloadModules(import.meta.url, './view.js', './audio.js');
+  return Promise.all([import('./view.js'), import('./audio.js')]);
+};
 
 /** Fetches the 3D view's code ahead of time (while the reader watches in 2D, say). */
 export function preload3d() { load().catch(() => {}); }
@@ -11,7 +15,8 @@ export function preload3d() { load().catch(() => {}); }
 let suits = null;
 /**
  * Whether a page should open in 3D before its viewer has chosen: WebGL 2 starts on a real graphics card,
- * the computer isn't guessed weak, and the browser isn't saving data. Looked at once; costs no download.
+ * the computer isn't guessed weak (or is a phone with a flagship's chip: pace.js capablePhone, which then
+ * starts on Low), and the browser isn't saving data. Looked at once; costs no download.
  */
 export function suits3d() {
   if (suits != null) return suits;
@@ -20,7 +25,7 @@ export function suits3d() {
   try {
     const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
     if (!gl) return suits;
-    suits = !weakDevice(gl);
+    suits = !weakDevice(gl) || capablePhone(gl);
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   } catch { /* no WebGL here */ }
   return suits;

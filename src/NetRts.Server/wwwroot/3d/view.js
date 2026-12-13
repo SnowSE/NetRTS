@@ -2,12 +2,10 @@
 // and setState() exactly like MapView, so it works for live matches and replays alike.
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { Terrain } from './terrain.js';
 import { buildModels } from './models.js';
 import { entityMaterial, entityDepthMaterial, NO_CUT } from './material.js';
 import { formicSlots, formicUnits } from './formics.js';
-import { muzzleOf } from './siege.js';
 import { Effects } from './effects.js';
 import { CameraRig, ZOOM_KEYS, ZOOM_STEP } from './camera.js';
 import { clamp } from './noise.js';
@@ -15,8 +13,7 @@ import { loadText, saveText } from '../storage.js';
 import { Commentary } from './commentary.js';
 import { drawTowerShot } from './towers.js';
 import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
-import { fortifyLevels, footprint, pushFortify } from './fortify.js';
-import { applyMood, moodFor } from './atmosphere.js';
+import { applyMood, moodFor, setupSky, updateLight } from './atmosphere.js';
 import { buildComposer, warmUp } from './post.js';
 import { FramePace, LEVELS, weakDevice } from './pace.js';
 import { UnitIcons } from './icons.js';
@@ -24,63 +21,17 @@ import { teamOf, teamRGB } from './team.js';
 import { updateNameTags, updateWorkTags, declutter, landmarkTag } from './labels.js';
 import { TeamRings, HealthBars } from './unitmarks.js';
 import { directorSpot } from './director.js';
+import { Instances } from './instances.js';
+import { updateShells, updateBuildings, updateRuins } from './buildingframe.js';
 import { enemyFinder, unitRecord, updateUnits } from './unitframe.js';
+import { Formation } from './formation.js';
+import { Crowd } from './crowd.js';
 
 const QUALITY_KEY = 'netrts.3d.quality';
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** An instanced mesh with the per-instance attributes the entity material reads, growing as needed. */
-class Instances {
-  constructor(scene, geo, mat, depthMat, cap = 64) {
-    this.scene = scene; this.geo = geo; this.mat = mat; this.depthMat = depthMat;
-    this.alloc(cap);
-  }
-  alloc(cap) {
-    if (this.mesh) { this.scene.remove(this.mesh); this.mesh.dispose(); }
-    this.cap = cap;
-    const geo = this.geo.clone();
-    this.team = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.flash = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage);
-    this.cut = new THREE.InstancedBufferAttribute(new Float32Array(cap).fill(NO_CUT), 1).setUsage(THREE.DynamicDrawUsage);
-    this.walk = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.draw = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('iTeam', this.team);
-    geo.setAttribute('iFlash', this.flash);
-    geo.setAttribute('iCut', this.cut);
-    geo.setAttribute('iWalk', this.walk);
-    geo.setAttribute('iDraw', this.draw);
-    this.mesh = new THREE.InstancedMesh(geo, this.mat, cap);
-    this.mesh.customDepthMaterial = this.depthMat;
-    this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
-    this.mesh.count = 0;
-    this.scene.add(this.mesh);
-    this.n = 0;
-  }
-  begin() { this.n = 0; }
-  push(matrix, color, flash = 0, cut = NO_CUT, walk = null, draw = null) {
-    if (this.n >= this.cap) this.alloc(this.cap * 2);
-    const i = this.n++;
-    this.mesh.setMatrixAt(i, matrix);
-    this.team.setXYZ(i, color.r, color.g, color.b);
-    this.flash.setX(i, flash);
-    this.cut.setX(i, cut);
-    if (walk) this.walk.setXYZ(i, walk[0], walk[1], walk[2]);
-    else this.walk.setXYZ(i, 0, 0, 0);
-    this.draw.setXY(i, draw ? draw[0] : 0, draw ? draw[1] : 0);
-  }
-  end() {
-    this.mesh.count = this.n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.team.needsUpdate = true;
-    this.flash.needsUpdate = true;
-    this.cut.needsUpdate = true;
-    this.walk.needsUpdate = true;
-    this.draw.needsUpdate = true;
-  }
-  dispose() { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.dispose(); }
-}
+// The room a unit takes on the ground, in tiles (formation.js keeps units this far apart).
+const ROOM = { Worker: 0.15, Soldier: 0.17, Archer: 0.16, Scout: 0.22, Trebuchet: 0.36 };
 
 export class View3D {
   /**
@@ -110,7 +61,8 @@ export class View3D {
     this.state = null;
     this.vision = null;
     this.units = new Map();      // id -> animated unit
-    this.positions = new Map();  // id -> where each living unit is in the frame being drawn (unitframe.js)
+    this.positions = new Map();
+    this.formation = new Formation();  // id -> where each living unit is in the frame being drawn (unitframe.js)
     this.buildings = new Map();  // id -> building record
     this.corpses = [];
     this.ruins = [];             // buildings coming down (updateRuins)
@@ -171,9 +123,10 @@ export class View3D {
     this.formics = new Set();    // the seats the Formics play: their units are insects (formics.js)
     this.mat = entityMaterial();
     this.unitMat = entityMaterial({ rim: true });   // units: edges lit in the team color, more so from afar
+    this.crowd = new Crowd(this);                   // units far from the camera, drawn by the graphics card (crowd.js)
     this.farScale = 1;           // units drawn larger as the camera pulls back (readability)
     this.depthMat = entityDepthMaterial();
-    this.setupSky();
+    setupSky(this);
 
     const loop = () => {
       if (!this.alive) return;
@@ -188,24 +141,6 @@ export class View3D {
   storedQuality() { return loadText('localStorage', QUALITY_KEY); }
 
   // ---------------------------------------------------------------- scene
-
-  setupSky() {
-    const scene = this.scene;
-    // The sky, sun and fill light; their colors and the time of day come from the map (atmosphere.js).
-    this.sky = new Sky();
-    this.sky.scale.setScalar(4000);
-    scene.add(this.sky);
-    scene.fog = new THREE.Fog('#bccbd8', 60, 240);
-    const sun = new THREE.DirectionalLight('#ffe0b5', 2.7);
-    sun.castShadow = true;
-    sun.shadow.bias = -0.0003;
-    sun.shadow.normalBias = 0.025;
-    scene.add(sun, sun.target);
-    this.sun = sun;
-    this.hemi = new THREE.HemisphereLight('#b9d3ff', '#6a5a40', 0.55);
-    scene.add(this.hemi);
-    applyMood(this, 'noon');
-  }
 
   setMap(map) {
     if (this.map && this.map.width === map.width && this.map.height === map.height
@@ -228,6 +163,7 @@ export class View3D {
     this.effects = new Effects(this.scene, this.terrain);
     this.effects.setLight(this.mood);
     this.effects.onSound = (kind, p) => this.sound(kind, p);
+    this.effects.lights = this.lights;
     this.rig?.dispose();
     this.rig = new CameraRig(this.camera, this.renderer.domElement, this.terrain);
     this.rig.onModeChange = (m) => { if (m !== 'follow') this.setFollowed(null); this.onModeChange?.(m); };
@@ -236,6 +172,7 @@ export class View3D {
     this.buildLayers();
     this.units.clear();
     this.positions.clear();
+    this.crowd.reset();
     this.buildings.clear();
     this.corpses.length = 0;
     this.buildPost();
@@ -318,6 +255,7 @@ export class View3D {
   applyDetail() {
     const r = this.pace.settings, post = this.post;
     this.terrain?.grass.setShare(r.grass);
+    this.lights.setSize(r.lights);
     if (this.sun.shadow.mapSize.x !== r.shadow) { this.sun.shadow.mapSize.set(r.shadow, r.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     this.renderer.shadowMap.needsUpdate = true;
     let resize = this.renderer.getPixelRatio() !== this.pixelRatio();
@@ -326,6 +264,7 @@ export class View3D {
       if (r.ao && post.ao.share !== r.ao) { post.ao.share = r.ao; resize = true; }
       post.bloom.enabled = r.bloom;
       post.smaa.enabled = r.smaa;
+      post.fxaa.enabled = !!r.fxaa;
     }
     if (resize) { this.renderer.setPixelRatio(this.pixelRatio()); this.resize(true); }
   }
@@ -421,25 +360,16 @@ export class View3D {
     const where = new Map();
     for (const b of s.buildings) where.set(b.id, { x: b.x + 0.5, z: b.y + 0.5, building: b });
     for (const r of s.resources) where.set(r.id, { x: r.x + 0.5, z: r.y + 0.5, resource: r });
-    const groups = new Map();
-    for (const u of s.units) {
-      const k = u.y * 4096 + u.x;
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(u);
-    }
-    for (const list of groups.values()) {
-      const n = list.length;
-      list.sort((a, b) => a.id - b.id).forEach((u, i) => {
-        let ox = 0.5, oz = 0.5;
-        if (n > 1) {
-          const cols = n <= 4 ? 2 : 3;
-          const slot = i % (cols * cols);
-          ox = (slot % cols + 0.5) / cols;
-          oz = (Math.floor(slot / cols) + 0.5) / cols;
-        }
-        where.set(u.id, { x: u.x + ox, z: u.y + oz, unit: u, scale: n > 4 ? 0.78 : 1 });
-      });
-    }
+    // Each unit gets a place of its own near its tile, clear of cliffs, buildings and grub patches (formation.js).
+    const taken = new Set();
+    for (const b of s.buildings) taken.add(b.y * 4096 + b.x);
+    for (const r of s.resources) taken.add(r.y * 4096 + r.x);
+    const places = this.formation.place(s.units, {
+      radiusOf: (u) => ROOM[u.type] || 0.16,
+      blocked: (x, z) => this.terrain.isRock(x, z) || taken.has(z * 4096 + x),
+      fresh: jump
+    });
+    s.units.forEach((u, i) => where.set(u.id, { x: places.x[i], z: places.z[i], unit: u, scale: 1 }));
 
     // Units: record where each one will be, appear, take hits, fall.
     const seen = new Set();
@@ -584,6 +514,7 @@ export class View3D {
       if (!s.resources.some((x) => x.id === r.id)) q(() => this.effects.dust(this.ground(r.x + 0.5, r.y + 0.5), 10, [0.75, 0.62, 0.3], 0.6));
     }
     this.applyVision();
+    this.crowd.tick(now, { jump, same });
     this.updateLabels();
     this.updateWork();
     if (this.commentary) {
@@ -683,14 +614,14 @@ export class View3D {
     if (!this.manual) this.rig.update(dt, this.effects.shake);
     this.readability();
     updateUnits(this, now, gameDt);
-    this.updateShells(now);
-    this.updateBuildings(now, gameDt);
+    this.crowd.frame(now);
+    updateShells(this, now);
+    updateBuildings(this, now, gameDt);
     this.effects.update(gameDt);
     this.terrain.marks.update(dt);
     this.terrain.grass.update(this.camera);
-    this.updateSun();
+    updateLight(this, dt, gameDt);
     this.terrain.uniforms.uTime.value += dt;
-    if ((this.shadowAt = (this.shadowAt ?? 0) + 1) % this.pace.settings.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true;
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     // The work tags fade out when the camera is far back, where they'd only be clutter.
@@ -724,30 +655,6 @@ export class View3D {
     }
   }
 
-  /** Shadows follow the camera, sized to what's on screen. */
-  updateSun() {
-    let t, reach;
-    if (this.manual && this.lookAt) {
-      // Manual mode: center the shadows on what the caller's camera is looking at.
-      t = this.lookAt;
-      reach = clamp(this.camera.position.distanceTo(this.lookAt) * 0.9, 6, 70);
-    } else {
-      t = this.rig.mode === 'fly' ? this.rig.fly.pos.clone().addScaledVector(this.rig.forward(), 10) : this.rig.cur.target;
-      reach = clamp((this.rig.mode === 'fly' ? 18 : this.rig.cur.dist) * 0.9, 6, 70);
-    }
-    const c = this.sun.shadow.camera;
-    if (c.right !== reach) {
-      c.left = -reach; c.right = reach; c.top = reach; c.bottom = -reach;
-      c.near = 1; c.far = 300;
-      c.updateProjectionMatrix();
-    }
-    // Snap to shadow texels so edges don't crawl as the camera moves.
-    const texel = (2 * reach) / this.sun.shadow.mapSize.x;
-    const tx = Math.round(t.x / texel) * texel, tz = Math.round(t.z / texel) * texel;
-    this.sun.target.position.set(tx, 0, tz);
-    this.sun.position.set(tx + this.sunDir.x * 120, this.sunDir.y * 120, tz + this.sunDir.z * 120);
-  }
-
   visibleTo(x, y) {
     if (!this.visRows) return true;
     return this.visRows[y]?.[x] !== '0';
@@ -764,178 +671,6 @@ export class View3D {
   unitLayer(def) {
     if (!this.uLayers.has(def)) this.uLayers.set(def, new Instances(this.scene, def.geo, this.unitMat, this.depthMat, 64));
     return this.uLayers.get(def);
-  }
-
-  /** Where a siege shot leaves from: the arm's tip or the cannon's muzzle, or its tile if the engine is gone. */
-  muzzle(sh) {
-    const a = this.units.get(sh.attackerId), p = a && this.positions.get(a.id);
-    if (!p) return this.ground(sh.fromX + 0.5, sh.fromY + 0.5).add(new THREE.Vector3(0, 0.6, 0));
-    const def = this.unitDef(a.u), s = (def.scale || 1) * (a.scale || 1) * this.unitScale;
-    const { y: ly, z: lz } = muzzleOf(def);
-    return new THREE.Vector3(p.x + Math.sin(a.yaw) * lz * s, this.terrain.heightAt(p.x, p.z) + ly * s, p.z + Math.cos(a.yaw) * lz * s);
-  }
-
-  /**
-   * Siege shots in flight: each leaves its engine when the picture reaches the tick it was fired and
-   * drops on its tile in a high arc, landing as the picture reaches the frame it came down in. The tile
-   * it's falling on is marked in the owner's color, so you can watch units scramble out of the way.
-   */
-  updateShells(now) {
-    const L = this.layers.shell;
-    L.begin();
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const white = new THREE.Color('#ffffff'), ringCol = new THREE.Color(), spinAxis = new THREE.Vector3(1, 0, 0.4).normalize();
-    for (const r of this.shells.values()) {
-      const sh = r.sh;
-      if (r.landed || now < r.t0) continue;
-      if (!r.from) {
-        r.from = this.muzzle(sh);
-        r.to = this.ground(sh.x + 0.5, sh.y + 0.5);
-        // Only make a show of the launch if the picture is there for it (not on joining mid-flight).
-        if (now - r.t0 < 300) {
-          const d = new THREE.Vector3(r.to.x - r.from.x, 0, r.to.z - r.from.z).normalize();
-          this.effects.shellLaunch(r.from, this.badger, d.multiplyScalar(Math.cos(0.4)).setY(Math.sin(0.4)));
-        }
-      }
-      const t = clamp((now - r.t0) / Math.max(1, r.t1 - r.t0), 0, 1);
-      if (t >= 1) {
-        r.landed = true;
-        this.effects.shellImpact(r.to, this.badger, this.unitScale);
-        this.hotspots.push({ x: r.to.x, z: r.to.z, t: now, size: 6 });
-        continue;
-      }
-      if (this.vision != null && sh.owner !== this.vision && !this.visibleTo(sh.x, sh.y) && !this.visibleTo(sh.fromX, sh.fromY)) continue;
-      const dist = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z);
-      const arc = 0.9 + dist * 0.32;
-      v.lerpVectors(r.from, r.to, t);
-      v.y += 4 * arc * t * (1 - t);
-      m.compose(v, q.setFromAxisAngle(spinAxis, t * 9 + sh.firedTick), sc.setScalar(this.unitScale * this.arrowScale));
-      L.push(m, white);
-      this.effects.shellTrail(v, this.badger);
-      // The mark on the target tile tightens as the shot comes down.
-      {
-        const rs = (2.6 - 1.4 * t) * (1 + Math.sin(now * 0.02) * 0.06);
-        m.compose(v.set(r.to.x, r.to.y + 0.025, r.to.z), q.identity(), sc.set(rs, 1, rs));
-        this.rings.add(m, ringCol.copy(teamOf(sh.owner)).multiplyScalar(0.6 + t));
-      }
-    }
-    // Forget shots that never came down (the frames that would have landed them were skipped).
-    for (const [key, r] of this.shells) if (!r.landed && now > r.t1 + 5000) this.shells.delete(key);
-    L.end();
-    this.rings.end();   // the units' rings and these
-  }
-
-  buildingLayer(def) {
-    let l = this.bLayers.get(def.key);
-    if (!l) {
-      l = new Instances(this.scene, def.geo, this.mat, this.depthMat, 8);
-      this.bLayers.set(def.key, l);
-    }
-    return l;
-  }
-
-  updateBuildings(now, dt) {
-    const L = this.layers;
-    for (const l of this.bLayers.values()) l.begin();
-    L.deposit.begin();
-    L.scaffold.begin();
-    L.fortStone.begin();
-    L.fortButtress.begin();
-    const fortify = fortifyLevels(this.state);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
-    const white = new THREE.Color('#ffffff');
-    const bars = this.bars;
-    const camPos = this.camera.position;
-    const k = 1 - Math.exp(-6 * dt);
-    const rt = now - this.lag;
-    for (const [id, rec] of this.buildings) {
-      // Buildings appear and fall when the picture reaches the frame that says so.
-      if (rec.deathT != null && rt >= rec.deathT) {
-        this.buildings.delete(id);
-        if (rec.deathFx) {
-          const p = this.ground(rec.b.x + 0.5, rec.b.y + 0.5);
-          const big = rec.b.type === 'CommandCenter' || rec.b.completed;
-          this.effects.explosion(p, teamRGB(rec.b.owner), big);
-          this.hotspots.push({ x: p.x, z: p.z, t: now, size: big ? 12 : 6 });
-          // It doesn't vanish: it comes down, sinking into its own dust (drawn below).
-          this.ruins.push({ b: rec.b, p, yaw: rec.yaw ?? 0, t0: now, cut: rec.cut });
-          if (rec.b.type === 'CommandCenter') this.onDrama?.('hq', p);
-        }
-        continue;
-      }
-      if (rt < rec.bornT) continue;
-      const b = rec.b;
-      const def = this.models.building(b.type, b.owner);
-      const x = b.x + 0.5, z = b.y + 0.5;
-      const y = this.terrain.heightAt(x, z);
-      // Buildings face the middle of the map, so their fronts are on show.
-      const yaw = Math.round(Math.atan2(this.terrain.W / 2 - x, this.terrain.H / 2 - z) / (Math.PI / 2)) * (Math.PI / 2);
-      rec.yaw = yaw;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-      const goal = b.completed ? NO_CUT : def.height * Math.max(0.04, b.constructionPercent / 100);
-      rec.cut = goal === NO_CUT || rec.cut === NO_CUT ? goal : rec.cut + (goal - rec.cut) * k;
-      const hit = Math.max(0, 1 - Math.abs(now - rec.hitT) / 120);
-      const flash = hit * 0.07;
-      // A blow makes the building shudder.
-      const sh = hit * 0.012 * this.buildingScale;
-      m.compose(v.set(x + Math.sin(now * 0.09) * sh, y, z + Math.cos(now * 0.11) * sh), q, sc.setScalar(this.buildingScale));
-      this.buildingLayer(def).push(m, teamOf(b.owner), flash, rec.cut);
-      if (this.badger && b.type === 'SiegeWorkshop' && b.completed && Math.random() < dt * 2.5) {
-        // The welding shop at work: sparks spill from the open bay door.
-        const lx = 0.18 * this.buildingScale, lz = 0.32 * this.buildingScale, c = Math.cos(yaw), sn = Math.sin(yaw);
-        this.effects.spark(new THREE.Vector3(x + lx * c + lz * sn, y + 0.14 * this.buildingScale, z - lx * sn + lz * c), 4, [2.4, 2.3, 2.1], 0.45);
-      }
-      if (!b.completed) L.scaffold.push(m, white);
-      else if (fortify.get(b.owner)) pushFortify(L, fortify.get(b.owner), v.set(x, y, z), q, this.buildingScale, footprint(def.geo), def.height);
-      if (b.completed && b.hp < b.maxHp) {
-        const hurt = 1 - b.hp / b.maxHp;
-        if (hurt > 0.35) this.effects.burning(v.set(x, y + def.height * this.buildingScale * 0.4, z), clamp((hurt - 0.35) / 0.5, 0, 1), dt);
-        const d = camPos.distanceTo(v.set(x, y, z));
-        const op = clamp(1.8 - d / 30, 0, 1);
-        if (op > 0) bars.add(x, y + def.height * this.buildingScale + 0.18, z, b.hp / b.maxHp, 0.7, op);
-      }
-    }
-    this.updateRuins(now, dt);
-    for (const r of this.state?.resources || []) {
-      if (r.remaining <= 0) continue;
-      const frac = Math.min(1, r.remaining / (this.oreMax.get(r.id) || r.remaining));
-      const s = (0.55 + 0.6 * frac) * Math.sqrt(this.buildingScale);
-      const x = r.x + 0.5, z = r.y + 0.5;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r.id * 1.3);
-      m.compose(v.set(x, this.terrain.heightAt(x, z), z), q, sc.set(s, s, s));
-      L.deposit.push(m, white);
-    }
-    for (const l of this.bLayers.values()) l.end();
-    L.deposit.end();
-    L.scaffold.end();
-    L.fortStone.end();
-    L.fortButtress.end();
-    bars.end();
-  }
-
-  /**
-   * Fallen buildings collapse over about a second: the model is cut away from the top down (the same cut
-   * construction uses, so its shadow goes with it), leaning and sinking, darkened, with dust rolling out
-   * from its foot.
-   */
-  updateRuins(now, dt) {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const dark = new THREE.Color('#3a3430');
-    this.ruins = this.ruins.filter((r) => now - r.t0 < 1300);
-    for (const r of this.ruins) {
-      const t = (now - r.t0) / 1300;
-      const fall = t * t * (3 - 2 * t);
-      const def = this.models.building(r.b.type, r.b.owner);
-      const top = Math.min(r.cut ?? NO_CUT, def.height);
-      const lean = Math.sin(r.b.id * 1.7) * 0.12 * fall;
-      e.set(lean, r.yaw, Math.cos(r.b.id * 2.3) * 0.1 * fall);
-      m.compose(v.set(r.p.x, r.p.y - fall * 0.12, r.p.z), q.setFromEuler(e), sc.setScalar(this.buildingScale));
-      this.buildingLayer(def).push(m, teamOf(r.b.owner).clone().lerp(dark, 0.4 + fall * 0.4), 0, top * (1 - fall));
-      if (dt > 0 && Math.random() < dt * 30 * (1 - t)) {
-        const a = Math.random() * Math.PI * 2;
-        this.effects.dust(v.set(r.p.x + Math.cos(a) * 0.45, r.p.y, r.p.z + Math.sin(a) * 0.45), 2, [0.5, 0.45, 0.38], 0.9);
-      }
-    }
   }
 
   updateWork() { updateWorkTags(this); }
@@ -1129,6 +864,7 @@ export class View3D {
     // built): three.js polls the programs until they're ready and fails on ones already disposed.
     const release = () => {
       this.effects?.dispose();
+      this.crowd?.dispose();
       for (const l of Object.values(this.layers || {})) l.dispose();
       for (const l of this.bLayers?.values() || []) l.dispose();
       this.icons?.dispose();

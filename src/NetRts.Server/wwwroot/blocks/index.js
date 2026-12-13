@@ -12,7 +12,7 @@
 //                            and each rule saved into the running match as you change it; for the
 //                            first match from "Start now", the coach's steps over it (coach.js)
 //   #/blocks/import?program=… a strategy from a link (import.js): checked, saved here, opened in the editor
-import { html, setHtml, setTitle } from '../util.js';
+import { html, setHtml, setTitle, pageStyles } from '../util.js';
 import { loadVocabulary } from './program.js';
 import { mountLocker } from './locker.js';
 import { mountEditor } from './edit-page.js';
@@ -21,14 +21,7 @@ import { mountCockpit } from './cockpit.js';
 import { mountImport } from './import.js';
 
 // The drag-and-drop blocks' look, only on Block Bot pages (blocks.css, the rest of Block Bot's, is on every page).
-function loadBlockStyles() {
-  if (document.querySelector('link[data-bb-canvas]')) return;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = new URL('./canvas.css', import.meta.url).href;
-  link.dataset.bbCanvas = '';
-  document.head.append(link);
-}
+const loadBlockStyles = () => pageStyles(new URL('./canvas.css', import.meta.url).href);
 
 /** Mounts the page for route ({ page: 'edit' | 'match', id }, { page: 'import', program } or null for the locker); returns its teardown. */
 export function mountBlocks(main, route) {

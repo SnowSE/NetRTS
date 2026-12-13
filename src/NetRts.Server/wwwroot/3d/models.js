@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { col, K, Builder, box, cyl, ball, cone, dome, prism, foundation, windows, flag } from './kit.js';
 import { HQ_MODELS, HOUSING_MODELS } from './campus.js';
 import { farm } from './farm.js';
+import { bakeShade } from './shade.js';
 
 // ---------------------------------------------------------------- units
 
@@ -34,19 +35,19 @@ function head(b, badger, y = 0.34) {
 function body(b, { legs = true, arms = true, y = 0, animate = true } = {}) {
   const L = (side, kind) => (animate ? side * kind : 0);
   if (legs) {
-    b.add(box(0.06, 0.13, 0.07), K.trousers, { limb: L(1, 1), at: [-0.045, y + 0.065, 0] })
-      .add(box(0.06, 0.13, 0.07), K.trousers, { limb: L(-1, 1), at: [0.045, y + 0.065, 0] })
-      .add(box(0.064, 0.03, 0.09), K.leather, { limb: L(1, 1), at: [-0.045, y + 0.015, 0.01] })
-      .add(box(0.064, 0.03, 0.09), K.leather, { limb: L(-1, 1), at: [0.045, y + 0.015, 0.01] });
+    b.add(box(0.06, 0.13, 0.07), K.trousers, { limb: L(1, 1.25), at: [-0.045, y + 0.065, 0] })
+      .add(box(0.06, 0.13, 0.07), K.trousers, { limb: L(-1, 1.25), at: [0.045, y + 0.065, 0] })
+      .add(box(0.064, 0.03, 0.09), K.leather, { limb: L(1, 1.25), at: [-0.045, y + 0.015, 0.01] })
+      .add(box(0.064, 0.03, 0.09), K.leather, { limb: L(-1, 1.25), at: [0.045, y + 0.015, 0.01] });
   }
   b.add(cyl(0.074, 0.09, 0.16, 8), K.team, { team: 1, at: [0, y + 0.21, 0] })
     .add(cyl(0.093, 0.093, 0.024, 8), K.belt, { at: [0, y + 0.142, 0] })
     .add(box(0.018, 0.018, 0.01), K.gold, { at: [0, y + 0.142, 0.092] });
   if (arms) {
-    b.add(box(0.045, 0.13, 0.05), K.teamShade, { team: 1, limb: L(1, 2), at: [-0.106, y + 0.215, 0], rot: [0, 0, 0.12] })
-      .add(box(0.045, 0.13, 0.05), K.teamShade, { team: 1, limb: L(-1, 2), at: [0.106, y + 0.215, 0], rot: [0, 0, -0.12] })
-      .add(ball(0.026, 0), K.skin, { limb: L(1, 2), at: [-0.118, y + 0.142, 0.005] })
-      .add(ball(0.026, 0), K.skin, { limb: L(-1, 2), at: [0.118, y + 0.142, 0.005] });
+    b.add(box(0.045, 0.13, 0.05), K.teamShade, { team: 1, limb: L(1, 2.2), at: [-0.106, y + 0.215, 0], rot: [0, 0, 0.12] })
+      .add(box(0.045, 0.13, 0.05), K.teamShade, { team: 1, limb: L(-1, 2.2), at: [0.106, y + 0.215, 0], rot: [0, 0, -0.12] })
+      .add(ball(0.026, 0), K.skin, { limb: L(1, 2.2), at: [-0.118, y + 0.142, 0.005] })
+      .add(ball(0.026, 0), K.skin, { limb: L(-1, 2.2), at: [0.118, y + 0.142, 0.005] });
   }
 }
 
@@ -78,9 +79,9 @@ function soldier(badger) {
     .add(cyl(0.1, 0.1, 0.026, 12), K.team, { team: 1, at: [-0.14, 0.2, 0.043], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 1.15] })
     .add(ball(0.026, 0), K.brightSteel, { at: [-0.14, 0.2, 0.06] })
     // Sword in the right hand.
-    .add(box(0.02, 0.25, 0.008), K.brightSteel, { limb: -2, at: [0.125, 0.27, 0.06], rot: [0.35, 0, 0] })
-    .add(box(0.075, 0.016, 0.022), K.gold, { limb: -2, at: [0.125, 0.15, 0.02], rot: [0.35, 0, 0] })
-    .add(cyl(0.01, 0.01, 0.05, 5), K.leather, { limb: -2, at: [0.122, 0.125, 0.01], rot: [0.35, 0, 0] });
+    .add(box(0.02, 0.25, 0.008), K.brightSteel, { limb: -2.4, at: [0.125, 0.27, 0.06], rot: [0.35, 0, 0] })
+    .add(box(0.075, 0.016, 0.022), K.gold, { limb: -2.4, at: [0.125, 0.15, 0.02], rot: [0.35, 0, 0] })
+    .add(cyl(0.01, 0.01, 0.05, 5), K.leather, { limb: -2.4, at: [0.122, 0.125, 0.01], rot: [0.35, 0, 0] });
   return b.build();
 }
 
@@ -130,7 +131,7 @@ function scout(badger) {
     .add(ball(0.075, 1), coat, { at: [0, 0.255, -0.13], scale: [0.85, 0.9, 0.9] })    // hindquarters
     .add(ball(0.07, 1), coat, { at: [0, 0.27, 0.13], scale: [0.85, 0.95, 0.9] });     // chest
   for (const [x, z] of [[-0.042, -0.12], [0.042, -0.12], [-0.042, 0.12], [0.042, 0.12]]) {
-    const limb = (x < 0 ? 3 : -3) * (z > 0 ? 1 : -1);
+    const limb = (x < 0 ? 3.25 : -3.25) * (z > 0 ? 1 : -1);
     // Each leg swings from its own hip or shoulder, at the front or back of the body.
     b.add(box(0.03, 0.19, 0.034), coat, { limb, joint: z, at: [x, 0.095, z] })
       .add(box(0.034, 0.025, 0.04), hoof, { limb, joint: z, at: [x, 0.012, z + 0.004] });
@@ -616,7 +617,7 @@ function oreCluster() {
     b.add(cyl(0.0, 0.05, h, 5), K.ore, { glow: 0.85, at: [x, 0.05 + h / 2, z], rot: [tilt * 0.6, x * 9, tilt] })
       .add(cyl(0.05, 0.0, h * 0.25, 5), K.ore, { glow: 0.85, at: [x - Math.sin(tilt) * 0.0, 0.05 - h * 0.1, z], rot: [tilt * 0.6, x * 9, tilt] });
   }
-  return b.build();
+  return bakeShade(b.build());
 }
 
 function grubMound() {
@@ -626,7 +627,7 @@ function grubMound() {
   spots.forEach(([x, y, z], i) => {
     b.add(new THREE.TorusGeometry(0.04, 0.018, 5, 9, Math.PI * 1.5), K.grub, { glow: 0.3, at: [x, 0.09 + y, z], rot: [Math.PI / 2 - 0.3, 0, i * 1.3] });
   });
-  return b.build();
+  return bakeShade(b.build());
 }
 
 /** Ore a worker is carrying home. */
@@ -650,7 +651,7 @@ function fortifyStone() {
       .add(box(w + 0.01, 0.015, d + 0.01), cap, { at: [x, H + 0.007, z] });
   }
   for (const x of [-E, E]) for (const z of [-E, E]) b.add(box(0.1, 0.15, 0.1), dark, { at: [x, 0.075, z] }).add(box(0.11, 0.02, 0.11), cap, { at: [x, 0.16, z] });
-  return b.build();
+  return bakeShade(b.build());
 }
 
 /**
@@ -693,11 +694,14 @@ function scaffold() {
  * Buildings are made the first time they're needed; their height (for construction and health bars)
  * comes from the model itself.
  */
+/** Units get their creases shaded too (under the arms, the hat's brim); the shader already darkens their feet. */
+export const unitShade = (geo) => bakeShade(geo, { strength: 0.42, ground: false });
+
 export function buildModels(badger) {
   const made = new Map();
   const get = (key, make) => {
     if (!made.has(key)) {
-      const geo = make();
+      const geo = bakeShade(make());   // buildings come with their creases and footings shaded (shade.js)
       made.set(key, { key, geo, height: geo.boundingBox.max.y });
     }
     return made.get(key);
@@ -714,13 +718,13 @@ export function buildModels(badger) {
   const slotOf = (slot) => ((slot % 16) + 16) % 16;
   return {
     units: {
-      Worker: { geo: worker(badger), height: 0.48 },
-      Soldier: { geo: soldier(badger), height: 0.52, scale: 1.08 },
-      Archer: { geo: archer(badger), height: 0.52 },
-      Scout: { geo: scout(badger), height: 0.7 },
+      Worker: { geo: unitShade(worker(badger)), height: 0.48 },
+      Soldier: { geo: unitShade(soldier(badger)), height: 0.52, scale: 1.08 },
+      Archer: { geo: unitShade(archer(badger)), height: 0.52 },
+      Scout: { geo: unitShade(scout(badger)), height: 0.7 },
       // A vehicle, not a walker: the view rolls it along instead of striding (see updateUnits).
       // The Snow Mobile's cannon fires from its muzzle; a model without one throws from an arm (siege.js).
-      Trebuchet: { geo: badger ? snowMobile() : trebuchet(), height: 0.6, scale: 1.15, vehicle: true, muzzle: badger ? { y: 0.635, z: 0.304 } : null },
+      Trebuchet: { geo: unitShade(badger ? snowMobile() : trebuchet()), height: 0.6, scale: 1.15, vehicle: true, muzzle: badger ? { y: 0.635, z: 0.304 } : null },
     },
     building(type, slot) {
       if (badger && type === 'CommandCenter') {

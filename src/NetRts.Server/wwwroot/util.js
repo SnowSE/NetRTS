@@ -365,6 +365,26 @@ export function rankPlayers(players, scoreOf = (p) => p.score) {
 }
 
 /** Saves obj as a pretty-printed .json file through the browser's download. */
+const styleSheets = new Map();   // address -> a promise of the stylesheet being in
+
+/**
+ * A page's own stylesheet (the ones not every visitor needs: the match page's, Block Bot's canvas, Stats,
+ * the Pick-up Game), added to the document once however often it's asked for. Resolves when it is applied,
+ * or can't be had: a page waits on it before it shows itself, so it doesn't flash unstyled.
+ */
+export function pageStyles(href) {
+  let asked = styleSheets.get(href);
+  if (!asked) {
+    asked = new Promise((done) => {
+      const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
+      for (const type of ['load', 'error']) link.addEventListener(type, done, { once: true });
+      document.head.append(link);
+    });
+    styleSheets.set(href, asked);
+  }
+  return asked;
+}
+
 export function downloadJson(fileName, obj) {
   downloadText(fileName.endsWith('.json') ? fileName : `${fileName}.json`, JSON.stringify(obj, null, 2), 'application/json');
 }

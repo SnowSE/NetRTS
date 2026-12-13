@@ -62,6 +62,14 @@ quickly (`tests/NetRts.Engine.Tests`), including full matches between the house 
   a repeat visit fetches the page and nothing else; a deploy changes the version, so nobody is left on
   stale JavaScript. A file asked for under any other version, or at its plain address (`/app.js`), is
   served `no-cache` as before. Set `NetRts:VersionedAssets` to force it on or off.
+  Nothing is bundled, so the server also reads which module imports which out of the files
+  (`ModuleGraph`) and the versioned page says so: a `modulepreload` for everything its scripts import,
+  and a list of what each module fetched on demand will need, which `preload.js` asks for just before
+  the `import()`. The match page in 3D is some eighty files; they come down in four round trips, not
+  sixteen (on a 150 ms link, all the code is in after about 2 s, not 4 to 6).
+- **A replay's frames** come in chunks of a hundred ticks, megabytes of JSON each. A worker fetches
+  each chunk and finds its lines (`framechunks.js`); the page parses one frame when it shows it, so a
+  chunk arriving never stops the picture.
 
 ## Scaling
 

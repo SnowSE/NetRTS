@@ -8,6 +8,8 @@
 // asks landmarkSites before it shapes the hills), and the forest keeps clear of them.
 import * as THREE from 'three';
 import { col, Builder, box, cyl, ball, cone, prism } from './kit.js';
+import { bakeShade } from './shade.js';
+import { waterMaterial } from './water.js';
 
 const C = {
   oolite: col('#e6dcc6'), ooliteShade: col('#cfc3a6'), stoneWarm: col('#cdb994'), stoneTan: col('#bfa77f'), stoneGray: col('#a8a196'),
@@ -15,7 +17,7 @@ const C = {
   glass: col('#36414d'), trim: col('#f1eee6'), brick: col('#9b4f3a'), lawn: col('#5d8a3a'), path: col('#cbbf9f'),
   pine: col('#2f5a3a'), pineLight: col('#3f6e44'), poplar: col('#5b8a3c'), trunk: col('#5a4030'),
   bone: col('#efe5cf'), boneShade: col('#d9cdb2'), white: col('#f3f1ea'), turkey: col('#f4f1ea'), wattle: col('#c8302a'),
-  fence: col('#e9e4d8'), terrace: col('#7d6b52'), wood: col('#8a6440'), water: col('#3d6f82'), signRed: col('#7a2a2a'), sand: col('#c9b78f'),
+  fence: col('#e9e4d8'), terrace: col('#7d6b52'), wood: col('#8a6440'), signRed: col('#7a2a2a'), sand: col('#c9b78f'),
 };
 
 /**
@@ -30,7 +32,7 @@ const SITES = [
   { key: 'coop', name: 'Ephraim Co-op', place: 'Main Street, Ephraim, and the Relief Society granary', side: 'w', along: 0.64, out: 7.5, r: 4.0, build: coop },
   { key: 'temple', name: 'Manti Temple', place: 'On Temple Hill, Manti', side: 's', along: 0.42, out: 9.5, r: 5.6, lift: 1.3, build: temple },
   { key: 'palisade', name: 'Palisade Reservoir', place: 'Palisade State Park, Sterling', side: 's', along: 0.84, out: 9, r: 5.4, lift: -0.55, build: reservoir },
-  { key: 'snowS', name: 'The Snow “S”', place: 'On the hill east of campus since 1926', side: 'e', along: 0.5, out: 14, r: 0, onSlope: true },
+  { key: 'snowS', name: 'The Snow “S”', place: 'On the hill east of campus since 1926', side: 'e', along: 0.5, out: 18.5, r: 0, onSlope: true },   // up the hill past the lake and its bank (water.js)
 ];
 
 /** The leveled sites for a map: positions, the facing (toward the battlefield) and the ground height. */
@@ -68,7 +70,7 @@ export function buildLandmarks(terrain) {
     }
     const b = new Builder();
     const extra = site.build(b, site) || {};
-    const mesh = new THREE.Mesh(b.build(), mat);
+    const mesh = new THREE.Mesh(bakeShade(b.build()), mat);
     const y = extra.rim ? site.h : site.h + site.lift;   // a basin's model stands on its rim
     mesh.position.set(site.x, y, site.z);
     mesh.rotation.y = site.yaw;
@@ -77,9 +79,11 @@ export function buildLandmarks(terrain) {
     mesh.receiveShadow = true;
     group.add(mesh);
     if (extra.water) {
-      extra.water.position.set(site.x, y + extra.waterY * SCALE, site.z);
-      extra.water.scale.setScalar(SCALE);
-      group.add(extra.water);
+      const water = new THREE.Mesh(extra.water, waterMaterial(terrain.uniforms));
+      water.position.set(site.x, y + extra.waterY * SCALE, site.z);
+      water.scale.setScalar(SCALE);
+      water.receiveShadow = true;
+      group.add(water);
     }
     tags.push({ site, pos: new THREE.Vector3(site.x, y + (extra.top ?? 1.6) * SCALE + 0.4, site.z) });
   }
@@ -308,9 +312,10 @@ function reservoir(b) {
     if (Math.abs(Math.sin(a) - 0.7) < 0.25 && Math.cos(a) > 0) continue;   // leave the shore by the dock open
     pine(b, Math.cos(a) * 4.3, Math.sin(a) * 4.3, 0.9 + (i % 3) * 0.2);
   }
-  const water = new THREE.Mesh(new THREE.CircleGeometry(3.4, 40).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: C.water, roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.88 }));
-  water.receiveShadow = true;
+  // The water's surface (water.js draws it): deepest in the middle, nothing at the sand.
+  const water = new THREE.CircleGeometry(3.4, 40).rotateX(-Math.PI / 2);
+  const p = water.attributes.position;
+  water.setAttribute('depth', new THREE.BufferAttribute(Float32Array.from({ length: p.count }, (_, i) => (1 - Math.hypot(p.getX(i), p.getZ(i)) / 3.4) * 0.9), 1));
   return { top: 1.4, water, waterY: -0.15, rim: true };
 }
 
@@ -324,7 +329,7 @@ function snowS(terrain, cx, cz) {
   for (let i = 0; i <= 28; i++) { const a = THREE.MathUtils.degToRad(25 + (i / 28) * 245); pts.push([Math.cos(a) * R, R + Math.sin(a) * R]); }
   for (let i = 1; i <= 28; i++) { const a = THREE.MathUtils.degToRad(90 - (i / 28) * 245); pts.push([Math.cos(a) * R, -R + Math.sin(a) * R]); }
   const pos = [];
-  const place = (u, v) => { const x = cx + v * 1.1, z = cz + u; return [x, terrain.heightAt(x, z) + 0.07, z]; };
+  const place = (u, v) => { const x = cx + v * 1.1, z = cz + u; return [x, terrain.heightAt(x, z) + 0.14, z]; };
   for (let i = 0; i < pts.length - 1; i++) {
     const [u0, v0] = pts[i], [u1, v1] = pts[i + 1];
     const du = u1 - u0, dv = v1 - v0, len = Math.hypot(du, dv) || 1;

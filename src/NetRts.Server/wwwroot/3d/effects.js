@@ -1,159 +1,13 @@
-// 3D match view: particles, projectiles and explosions. Purely cosmetic: the frames say who is
-// attacking whom and who lost hit points, and this file turns that into arrows, sparks, dust, smoke,
-// fire, debris and shockwaves.
+// 3D match view: projectiles, fires and explosions. Purely cosmetic: the frames say who is attacking
+// whom and who lost hit points, and this file turns that into arrows, sparks, dust, smoke, fire and
+// shockwaves. The sprites it's all made of are particles.js; the chunks thrown about are debris.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-
-const MAX_PARTICLES = 6000;
+import { ParticlePool, FLAME, GLINT } from './particles.js';
+import { Debris, RUBBLE } from './debris.js';
 
 /** A smoke gray somewhere between two darknesses, a little warm: a column in one flat gray reads as a blob. */
 const soot = (dark, light) => { const g = rand(dark, light); return [g, g * 0.95, g * 0.9]; };
-
-/** A pool of camera-facing soft sprites, updated on the CPU. */
-class ParticlePool {
-  constructor(additive) {
-    this.n = 0;
-    this.pos = new Float32Array(MAX_PARTICLES * 3);
-    this.col = new Float32Array(MAX_PARTICLES * 4);
-    this.size = new Float32Array(MAX_PARTICLES);
-    this.vel = new Float32Array(MAX_PARTICLES * 3);
-    this.life = new Float32Array(MAX_PARTICLES);
-    this.max = new Float32Array(MAX_PARTICLES);
-    this.grow = new Float32Array(MAX_PARTICLES);
-    this.size0 = new Float32Array(MAX_PARTICLES);
-    this.grav = new Float32Array(MAX_PARTICLES);
-    this.drag = new Float32Array(MAX_PARTICLES);
-    this.alpha0 = new Float32Array(MAX_PARTICLES);
-    this.rgb = new Float32Array(MAX_PARTICLES * 3);
-    this.cool = new Float32Array(MAX_PARTICLES);   // fire cools from yellow to red to smoke
-    this.seed = new Float32Array(MAX_PARTICLES);   // each puff's own shape and turn
-    this.floor = new Float32Array(MAX_PARTICLES);  // the ground under each puff, where it thins out instead of being cut off
-    const geo = new THREE.BufferGeometry();
-    this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.aCol = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
-    this.aSize = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', this.aPos);
-    geo.setAttribute('pcolor', this.aCol);
-    geo.setAttribute('psize', this.aSize);
-    this.aSeed = new THREE.BufferAttribute(this.seed, 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('pseed', this.aSeed);
-    this.aFloor = new THREE.BufferAttribute(this.floor, 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('pfloor', this.aFloor);
-    geo.setDrawRange(0, 0);
-    this.material = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 }, uLight: { value: new THREE.Color(1, 1, 1) } },
-      vertexShader: `
-        attribute vec4 pcolor; attribute float psize; attribute float pseed; attribute float pfloor;
-        uniform float uScale;
-        varying vec4 vCol; varying float vSeed; varying float vLift;
-        void main() {
-          vCol = pcolor; vSeed = pseed;
-          vLift = (position.y - pfloor) / max(0.001, psize * 0.5);   // the puff's middle above the ground, in its own radii
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = projectionMatrix * mv;
-          gl_PointSize = clamp(psize * uScale / max(0.1, -mv.z), 0.0, 400.0);
-        }`,
-      fragmentShader: additive ? `
-        varying vec4 vCol; varying float vSeed;
-        void main() {
-          vec2 p = gl_PointCoord * 2.0 - 1.0;
-          float r = dot(p, p);
-          if (r > 1.0) discard;
-          float a = pow(1.0 - r, 1.6);
-          gl_FragColor = vec4(vCol.rgb * a * vCol.a, 1.0);
-        }` : `
-        varying vec4 vCol; varying float vSeed; varying float vLift;
-        uniform vec3 uLight;
-        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float vn(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        void main() {
-          // A billowing puff rather than a disc: a lumpy outline, turned its own way, lit from above.
-          vec2 p = gl_PointCoord * 2.0 - 1.0;
-          float c = cos(vSeed), s = sin(vSeed);
-          vec2 q = mat2(c, -s, s, c) * p;
-          float n = vn(q * 2.3 + vSeed) * 0.6 + vn(q * 5.1 - vSeed * 1.7) * 0.4;
-          float r = dot(p, p) + (n - 0.5) * 0.6;
-          if (r > 1.0) discard;
-          float a = smoothstep(1.0, 0.2, r);
-          // Thin out toward the ground, so a puff sitting on it has no hard line where the ground cuts it.
-          a *= smoothstep(0.0, 0.7, vLift + 1.0 - 2.0 * gl_PointCoord.y);
-          float light = mix(1.18, 0.7, gl_PointCoord.y) * (0.82 + n * 0.36);
-          gl_FragColor = vec4(vCol.rgb * uLight * light, vCol.a * a);
-        }`,
-      transparent: true,
-      depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
-    this.points = new THREE.Points(geo, this.material);
-    this.points.frustumCulled = false;
-    this.points.renderOrder = additive ? 3 : 2;
-    this.geo = geo;
-  }
-
-  emit(x, y, z, vx, vy, vz, { life = 1, size = 0.1, grow = 0, color = [1, 1, 1], alpha = 1, gravity = 0, drag = 0, cool = 0, floor = y - 0.1 } = {}) {
-    if (this.n >= MAX_PARTICLES) return;
-    const i = this.n++;
-    this.floor[i] = floor;
-    this.pos.set([x, y, z], i * 3);
-    this.vel.set([vx, vy, vz], i * 3);
-    this.rgb.set(color, i * 3);
-    this.life[i] = life; this.max[i] = life;
-    this.size0[i] = size; this.grow[i] = grow;
-    this.grav[i] = gravity; this.drag[i] = drag;
-    this.alpha0[i] = alpha; this.cool[i] = cool;
-    this.seed[i] = Math.random() * 60;
-  }
-
-  update(dt) {
-    let n = this.n;
-    for (let i = 0; i < n; i++) {
-      this.life[i] -= dt;
-      if (this.life[i] <= 0) {
-        // Swap the last live particle into this slot.
-        n--;
-        if (i !== n) this.move(n, i);
-        i--;
-        continue;
-      }
-      const t = 1 - this.life[i] / this.max[i];
-      const d = Math.max(0, 1 - this.drag[i] * dt);
-      const k = i * 3;
-      this.vel[k] *= d; this.vel[k + 1] = this.vel[k + 1] * d - this.grav[i] * dt; this.vel[k + 2] *= d;
-      this.pos[k] += this.vel[k] * dt; this.pos[k + 1] += this.vel[k + 1] * dt; this.pos[k + 2] += this.vel[k + 2] * dt;
-      this.size[i] = this.size0[i] * (1 + this.grow[i] * t);
-      let r = this.rgb[k], g = this.rgb[k + 1], b = this.rgb[k + 2];
-      if (this.cool[i] > 0) {
-        // Fire: white-yellow core cooling through orange to deep red.
-        const c = Math.min(1, t * this.cool[i]);
-        r *= 1 - c * 0.2; g *= 1 - c * 0.75; b *= 1 - c * 0.95;
-      }
-      const fadeIn = Math.min(1, t * 8);
-      const a = this.alpha0[i] * fadeIn * (1 - t) * (1 - t * 0.3);
-      const j = i * 4;
-      this.col[j] = r; this.col[j + 1] = g; this.col[j + 2] = b; this.col[j + 3] = a;
-    }
-    this.n = n;
-    this.geo.setDrawRange(0, n);
-    this.aPos.needsUpdate = true;
-    this.aCol.needsUpdate = true;
-    this.aSize.needsUpdate = true;
-    this.aSeed.needsUpdate = true;
-    this.aFloor.needsUpdate = true;
-  }
-
-  move(from, to) {
-    for (const [arr, w] of [[this.pos, 3], [this.vel, 3], [this.rgb, 3], [this.col, 4]]) {
-      for (let c = 0; c < w; c++) arr[to * w + c] = arr[from * w + c];
-    }
-    for (const arr of [this.size, this.life, this.max, this.grow, this.size0, this.grav, this.drag, this.alpha0, this.cool, this.seed, this.floor]) arr[to] = arr[from];
-  }
-
-  clear() { this.n = 0; this.geo.setDrawRange(0, 0); }
-}
 
 /** A pool of instanced meshes driven by plain objects. */
 class MeshPool {
@@ -169,7 +23,10 @@ class MeshPool {
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const RING_MAX = 256;
+/** Earth and stones thrown up from a crater. */
+const CLODS = [[0.38, 0.3, 0.22], [0.3, 0.24, 0.17], [0.5, 0.47, 0.42]];
 
 export class Effects {
   constructor(scene, terrain) {
@@ -189,26 +46,40 @@ export class Effects {
     this.arrows = new MeshPool(arrowGeo, new THREE.MeshStandardMaterial({ color: '#d8c39a', roughness: 0.6, emissive: '#3a2a10' }), 512);
     scene.add(this.arrows.mesh);
 
-    // Debris: chunks of masonry and timber.
-    const chunk = new THREE.DodecahedronGeometry(0.05, 0);
-    this.debris = new MeshPool(chunk, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 700);
-    this.debris.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(700 * 3), 3);
-    scene.add(this.debris.mesh);
+    // Chunks of masonry and timber: a puff of dust where each first lands, and smoke behind the ones that fly burning.
+    this.debris = new Debris(scene, terrain);
+    this.debris.onLand = (d) => {
+      if (d.size < 0.9 && Math.random() < 0.5) return;
+      this.soft.emit(d.x, d.y + 0.02, d.z, rand(-0.2, 0.2), rand(0.1, 0.3), rand(-0.2, 0.2),
+        { life: rand(0.4, 0.8), size: 0.11 * d.size, grow: 1.6, color: [0.6, 0.54, 0.45], alpha: 0.35, drag: 2.5 });
+    };
+    this.debris.onTrail = (d) => {
+      if (Math.random() < 0.5) return;
+      this.soft.emit(d.x, d.y, d.z, rand(-0.1, 0.1), rand(0, 0.2), rand(-0.1, 0.1),
+        { life: rand(0.5, 0.9), size: 0.07 * d.size, grow: 2.4, color: soot(0.12, 0.22), alpha: 0.5, drag: 1, hot: 0.8 });
+      this.glow.emit(d.x, d.y, d.z, 0, 0, 0, { life: 0.12, size: 0.09 * d.size, color: [2.6, 1.6, 0.6] });
+    };
 
     // Shockwave rings and spawn rings: one instanced mesh that stays in the scene, so its shader is built
     // with everything else when the map loads. (A material per ring, freed as it faded, made the shader
     // rebuild mid-match whenever the last ring had gone: a stall of up to a second each time.) The rings
     // add light, so fading one is just dimming its color.
-    this.rings = new MeshPool(new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), RING_MAX);
+    // A ring is brightest at its leading edge and trails off behind it, like a wave rather than a hoop.
+    const ringGeo = new THREE.RingGeometry(0.88, 1, 64, 2).rotateX(-Math.PI / 2);
+    const ringFade = new Float32Array(ringGeo.attributes.position.count * 3);
+    for (let i = 0; i < ringFade.length / 3; i++) {
+      const k = Math.pow(clamp01((Math.hypot(ringGeo.attributes.position.getX(i), ringGeo.attributes.position.getZ(i)) - 0.88) / 0.12), 2.2);
+      ringFade.fill(k, i * 3, i * 3 + 3);
+    }
+    ringGeo.setAttribute('color', new THREE.BufferAttribute(ringFade, 3));
+    this.rings = new MeshPool(ringGeo,
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), RING_MAX);
     this.rings.mesh.castShadow = false;
     this.rings.mesh.renderOrder = 3;
     this.rings.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(RING_MAX * 3), 3);
     scene.add(this.rings.mesh);
 
-    // One light for explosions, always present so materials never recompile when it fires.
-    this.flash = new THREE.PointLight('#ffb070', 0, 9, 1.6);
-    scene.add(this.flash);
+    this.lights = null;          // the view's pool of small lights (lights.js): blasts and gunfire light the ground through it
     this.tmp = new THREE.Object3D();
     this.onSound = null;         // (kind, position) => void: the 3D view plays a sound for some effects
   }
@@ -222,6 +93,8 @@ export class Effects {
         { life: rand(0.18, 0.4), size: rand(0.03, 0.06) * s, color: color, gravity: 6 * s, drag: 2 });
     }
     this.glow.emit(p.x, p.y, p.z, 0, 0, 0, { life: 0.12, size: 0.35 * s, color: [1, 0.85, 0.6], alpha: 0.8 });
+    // A real blow (not a pick or a hammer at work) glints: a hard star for a frame or two.
+    if (n >= 6) this.glow.emit(p.x, p.y, p.z, 0, 0, 0, { life: 0.1, size: 0.55 * s, color: [0.9, 0.8, 0.62], kind: GLINT });
   }
 
   /** A blow landing on a wall: a flash, sparks, and chips of brick and dust thrown back. */
@@ -233,6 +106,10 @@ export class Effects {
         { life: rand(0.35, 0.6), size: rand(0.04, 0.07) * s, color: [0.45, 0.25, 0.18], alpha: 0.95, gravity: 7 * s, drag: 1 });
     }
     this.dust(p, 3, [0.6, 0.52, 0.44], 0.5 * s);
+    // A piece of the wall comes away and drops at its foot, with grit sliding down after it.
+    if (Math.random() < 0.4) this.debris.throw(p.x, p.y, p.z, rand(-0.7, 0.7), rand(0.4, 1.4), rand(-0.7, 0.7), { size: rand(0.45, 0.8) * s, color: RUBBLE[Math.floor(Math.random() * 3)], rest: 5 });
+    this.soft.emit(p.x, p.y - 0.02, p.z, rand(-0.05, 0.05), -0.25, rand(-0.05, 0.05),
+      { life: rand(0.5, 0.8), size: 0.09 * s, grow: 1.2, color: [0.62, 0.55, 0.47], alpha: 0.45, gravity: 1.2, drag: 1, floor: this.terrain.groundAt(p.x, p.z) });
   }
 
   /** A puff of dust at a unit's feet. */
@@ -275,41 +152,80 @@ export class Effects {
     }
   }
 
-  /** A building is destroyed: fireball, debris, shockwave, a smoke column and a scorch mark. */
+  /**
+   * Something blows up (a building's last moment, a siege engine): a flash, a fireball that swells and
+   * turns to the smoke rolling up out of it, sparks and drifting embers, a shock racing out along the
+   * ground, wreckage thrown wide, then a smoke column over a scorch mark.
+   */
   explosion(p, teamRGB, big = true) {
     this.onSound?.(big ? 'explosionBig' : 'explosion', p);
     const s = big ? 1 : 0.55;
-    for (let i = 0; i < 70 * s; i++) {
-      const a = Math.random() * Math.PI * 2, u = Math.random();
-      const sp = rand(0.5, 3.2) * s;
-      this.glow.emit(p.x, p.y + 0.3, p.z, Math.cos(a) * sp * Math.sqrt(1 - u * u), rand(0.6, 3.5) * s, Math.sin(a) * sp * Math.sqrt(1 - u * u),
-        { life: rand(0.5, 1.1), size: rand(0.25, 0.5) * s, grow: 1.2, color: [3.2, 2.6, 1.8], cool: 1.6, drag: 2.4, gravity: -0.6 });
+    const y = p.y + 0.3;
+    // The flash: white for a frame or two, with a star of light through it.
+    this.glow.emit(p.x, y, p.z, 0, 0, 0, { life: 0.12, size: 2.2 * s, color: [2.4, 2.1, 1.6], alpha: 0.9 });
+    this.glow.emit(p.x, y, p.z, 0, 0, 0, { life: 0.2, size: 5 * s, color: [1.8, 1.4, 0.9], kind: GLINT });
+    // The fireball swells and rises as it cools...
+    for (let i = 0; i < 28 * s; i++) {
+      const a = Math.random() * Math.PI * 2, u = Math.random(), sp = rand(0.4, 2.6) * s * Math.sqrt(1 - u * u);
+      this.glow.emit(p.x, y, p.z, Math.cos(a) * sp, rand(0.5, 3) * s, Math.sin(a) * sp,
+        { life: rand(0.45, 0.95), size: rand(0.26, 0.5) * s, grow: 1.4, color: [2.5, 1.8, 1.0], cool: 1.7, drag: 2.8, gravity: -0.8 });
     }
-    for (let i = 0; i < 30 * s; i++) {
-      this.glow.emit(p.x, p.y + 0.3, p.z, rand(-4, 4) * s, rand(1, 5) * s, rand(-4, 4) * s,
+    // ...into the smoke that was inside it all along, still lit from within.
+    for (let i = 0; i < 22 * s; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(0.1, 1.5) * s;
+      this.soft.emit(p.x + rand(-0.2, 0.2), p.y + rand(0.15, 0.6), p.z + rand(-0.2, 0.2), Math.cos(a) * sp, rand(0.5, 2.2) * s, Math.sin(a) * sp,
+        { life: rand(1.8, 3.4), size: rand(0.26, 0.44) * s, grow: 2, color: soot(0.1, 0.26), alpha: 0.7, drag: 1.5, gravity: -0.3, hot: 0.55, floor: p.y });
+    }
+    // Sparks thrown wide, and embers that hang on the air.
+    for (let i = 0; i < 24 * s; i++) {
+      this.glow.emit(p.x, y, p.z, rand(-4, 4) * s, rand(1, 5) * s, rand(-4, 4) * s,
         { life: rand(0.5, 1.2), size: rand(0.03, 0.06), color: [1, 0.7, 0.3], gravity: 7, drag: 0.6 });
     }
-    for (let i = 0; i < 30 * s; i++) {
-      this.soft.emit(p.x + rand(-0.3, 0.3), p.y + rand(0.1, 0.6), p.z + rand(-0.3, 0.3), rand(-0.8, 0.8), rand(0.3, 1.3), rand(-0.8, 0.8),
-        { life: rand(1.6, 3.2), size: rand(0.25, 0.42) * s, grow: 1.7, color: soot(0.16, 0.3), alpha: 0.6, drag: 1.2, floor: p.y });
+    this.embers(p.x, y, p.z, 14 * s, 1.6 * s);
+    // The shock along the ground: a wave of light, and a skirt of dust racing out under it.
+    for (let i = 0; i < 14 * s; i++) {
+      const a = ((i + Math.random()) / (14 * s)) * Math.PI * 2, sp = rand(3, 4.6) * s, c = Math.cos(a), sn = Math.sin(a);
+      this.soft.emit(p.x + c * 0.3 * s, p.y + 0.06, p.z + sn * 0.3 * s, c * sp, rand(0.05, 0.3), sn * sp,
+        { life: rand(0.4, 0.75), size: rand(0.16, 0.26) * s, grow: 2.4, color: [0.6, 0.54, 0.45], alpha: 0.5, drag: 3.5, floor: p.y });
     }
-    const grays = [[0.3, 0.27, 0.23], [0.2, 0.18, 0.16], [0.26, 0.16, 0.09], teamRGB.map((c) => c * 0.6)];
-    for (let i = 0; i < 26 * s; i++) {
-      if (this.debris.items.length >= this.debris.max) break;
-      const c = grays[i % grays.length];
-      this.debris.items.push({
-        x: p.x + rand(-0.3, 0.3), y: p.y + rand(0.2, 0.6), z: p.z + rand(-0.3, 0.3),
-        vx: rand(-2.6, 2.6) * s, vy: rand(1.5, 4.5) * s, vz: rand(-2.6, 2.6) * s,
-        rx: rand(0, 6), ry: rand(0, 6), spin: rand(-12, 12), size: rand(0.6, 1.8) * s, life: rand(2.5, 4), c,
-      });
-    }
-    this.ring(p, [1, 0.7, 0.4], 3.2 * s, 0.6, 0.55);
-    this.ring(p, [1, 0.95, 0.85], 1.6 * s, 0.3, 0.5);
+    // (Kept dim: a bright ring this wide blooms into a lit disc.)
+    this.ring(p, [1, 0.7, 0.4], 3.2 * s, 0.6, 0.3);
+    this.ring(p, [1, 0.95, 0.85], 1.6 * s, 0.3, 0.3);
+    this.debris.burst(p, Math.round(22 * s), { speed: 2.6 * s, lift: 4.5 * s, size: s, colors: [...RUBBLE, teamRGB.map((c) => c * 0.6)], smoking: big ? 5 : 2 });
     this.emitters.push({ kind: 'smoke', x: p.x, y: p.y + 0.3, z: p.z, life: big ? 7 : 4, rate: big ? 22 : 12, acc: 0 });
     this.scorch(p, big ? 1.1 : 0.7);
-    this.flash.position.set(p.x, p.y + 1.2, p.z);
-    this.flash.intensity = big ? 40 : 18;
+    this.lights?.flash({ x: p.x, y: p.y + 1.2, z: p.z }, big ? 40 : 18, 0.75);
     this.shake = Math.max(this.shake, big ? 1 : 0.5);
+  }
+
+  /** Embers: specks of fire that rise, wander and wink out. */
+  embers(x, y, z, n, spread = 0.3) {
+    for (let i = 0; i < n; i++) {
+      this.glow.emit(x + rand(-0.2, 0.2) * spread, y, z + rand(-0.2, 0.2) * spread, rand(-1, 1) * spread, rand(0.4, 1.6), rand(-1, 1) * spread,
+        { life: rand(1.1, 2.4), size: rand(0.022, 0.042), color: [2.4, 1.2, 0.35], gravity: -0.4, drag: 1.1, swirl: 3, cool: 0.6 });
+    }
+  }
+
+  /**
+   * A building giving way (buildingframe.js brings it down): pieces of it, from a box `width` across and
+   * between `low` and `high` above p, tip out and fall, in masonry and the owner's color.
+   */
+  crumble(p, teamRGB, n, width, low, high) {
+    this.debris.burst({ x: p.x, y: p.y + low, z: p.z }, n, { width, height: high - low, speed: 1.5, lift: 1.4, colors: [...RUBBLE, teamRGB.map((c) => c * 0.6)] });
+  }
+
+  /** What's left where a building stood: n big broken pieces lying in a footprint `width` across, for as long as there's room for them. */
+  rubble(p, teamRGB, n, width) {
+    this.debris.burst(p, n, { width: width * 0.8, height: 0.25, speed: 0.5, lift: 0.9, size: 2.2, colors: [...RUBBLE, RUBBLE[4], teamRGB.map((c) => c * 0.45)], keep: true });
+  }
+
+  /** The dust of a collapse: heavy clouds that roll out along the ground from a footprint `width` across and hang. */
+  dustCloud(p, n, width) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), sp = rand(0.5, 1.7);
+      this.soft.emit(p.x + c * width * 0.4, p.y + rand(0.05, 0.25), p.z + sn * width * 0.4, c * sp, rand(0.1, 0.55), sn * sp,
+        { life: rand(1.4, 2.6), size: rand(0.22, 0.36), grow: 2.2, color: [rand(0.5, 0.62), 0.5, 0.42], alpha: 0.5, drag: 1.7, floor: p.y });
+    }
   }
 
   ring(p, rgb, radius, life, alpha) {
@@ -329,6 +245,18 @@ export class Effects {
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
     this.onSound?.('arrow', a);
     this.arrows.items.push({ a: a.clone(), b: b.clone(), t: 0, flight: Math.max(0.12, flight), arc: 0.15 + dist * 0.12, kind: 'arrow', s });
+  }
+
+  /** An arrow strikes home at p, shot from `from`: a glint, and splinters and dust knocked back the way it came. */
+  thud(p, from) {
+    this.spark(p, 6);
+    const dx = from.x - p.x, dz = from.z - p.z, l = Math.hypot(dx, dz) || 1;
+    for (let i = 0; i < 4; i++) {
+      const sp = rand(0.5, 1.5);
+      this.soft.emit(p.x, p.y, p.z, (dx / l) * sp + rand(-0.5, 0.5), rand(0.4, 1.5), (dz / l) * sp + rand(-0.5, 0.5),
+        { life: rand(0.3, 0.55), size: rand(0.03, 0.05), color: [0.52, 0.4, 0.24], alpha: 0.95, gravity: 7, drag: 1 });
+    }
+    this.soft.emit(p.x, p.y, p.z, (dx / l) * 0.3, 0.2, (dz / l) * 0.3, { life: rand(0.4, 0.7), size: 0.12, grow: 1.8, color: [0.66, 0.6, 0.5], alpha: 0.3, drag: 2 });
   }
 
   /** A guard tower fires: a flare at the battlements, then a fireball streaking down on its target. */
@@ -358,12 +286,12 @@ export class Effects {
       this.soft.emit(p.x + rand(-0.1, 0.1), p.y + 0.05, p.z + rand(-0.1, 0.1), rand(-0.3, 0.3), rand(0.3, 0.6), rand(-0.3, 0.3),
         { life: rand(0.9, 1.4), size: rand(0.14, 0.22), grow: 2.5, color: [0.2, 0.18, 0.17], alpha: 0.45, drag: 1.5 });
     }
-    this.ring(this.groundAt(p), [1, 0.55, 0.2], 0.9, 0.4, 0.75);
-    // Borrow the explosion light unless a building is going up.
-    if (this.flash.intensity < 6) {
-      this.flash.position.set(p.x, p.y + 0.5, p.z);
-      this.flash.intensity = 6;
-    }
+    const g = this.groundAt(p);
+    this.ring(g, [1, 0.55, 0.2], 0.9, 0.4, 0.45);
+    this.embers(p.x, p.y, p.z, 4, 0.5);
+    this.debris.burst(g, 3, { width: 0.15, height: 0.1, speed: 1.4, lift: 2.4, size: 0.5, colors: CLODS, rest: 8 });
+    this.scorch(g, 0.2);
+    this.lights?.flash({ x: p.x, y: p.y + 0.5, z: p.z }, 6, 0.5, 6);
   }
 
   // ---------------------------------------------------------------- siege (the view flies the shells)
@@ -386,10 +314,7 @@ export class Effects {
         this.soft.emit(p.x, p.y, p.z, dir.x * s + rand(-0.2, 0.2), dir.y * s + rand(0.1, 0.4), dir.z * s + rand(-0.2, 0.2),
           { life: rand(1.2, 2), size: rand(0.12, 0.2), grow: 2.8, color: [0.72, 0.7, 0.68], alpha: 0.55, drag: 2 });
       }
-      if (this.flash.intensity < 5) {
-        this.flash.position.set(p.x, p.y + 0.2, p.z);
-        this.flash.intensity = 5;
-      }
+      this.lights?.flash({ x: p.x, y: p.y + 0.2, z: p.z }, 5, 0.4, 6);
     } else {
       this.dust(this.groundAt(p), 6, [0.62, 0.55, 0.44], 0.5);
     }
@@ -414,6 +339,8 @@ export class Effects {
         this.glow.emit(p.x, p.y + 0.1, p.z, Math.cos(a) * sp, rand(0.5, 2.2) * s, Math.sin(a) * sp,
           { life: rand(0.35, 0.7), size: rand(0.16, 0.32) * s, grow: 1, color: [3, 2.3, 1.4], cool: 1.8, drag: 2.6, gravity: -0.4 });
       }
+      this.glow.emit(p.x, p.y + 0.15, p.z, 0, 0, 0, { life: 0.16, size: 2.4 * s, color: [1.4, 1.1, 0.7], kind: GLINT });
+      this.embers(p.x, p.y + 0.1, p.z, 5 * s, s);
     }
     this.spark(p, 10, [2.2, 1.6, 0.8], 1.2 * s);
     // Earth thrown up in a ring, then a hanging cloud of dust.
@@ -423,21 +350,10 @@ export class Effects {
         { life: rand(0.5, 0.9), size: rand(0.04, 0.08) * s, color: [0.4, 0.31, 0.22], alpha: 0.95, gravity: 7, drag: 0.8 });
     }
     this.dust(p, 14, [0.6, 0.53, 0.42], 1.1 * s);
-    const clods = [[0.38, 0.3, 0.22], [0.3, 0.24, 0.17], [0.5, 0.47, 0.42]];
-    for (let i = 0; i < 9 * s; i++) {
-      if (this.debris.items.length >= this.debris.max) break;
-      this.debris.items.push({
-        x: p.x + rand(-0.1, 0.1), y: p.y + 0.08, z: p.z + rand(-0.1, 0.1),
-        vx: rand(-1.8, 1.8) * s, vy: rand(1.5, 3.5) * s, vz: rand(-1.8, 1.8) * s,
-        rx: rand(0, 6), ry: rand(0, 6), spin: rand(-10, 10), size: rand(0.5, 1.1) * s, life: rand(1.5, 2.5), c: clods[i % clods.length],
-      });
-    }
+    this.debris.burst(p, Math.round(9 * s), { width: 0.2, height: 0.1, speed: 1.8 * s, lift: 3.5 * s, size: 0.8 * s, colors: CLODS, smoking: cannon ? 2 : 0 });
     this.ring(p, [1, 0.85, 0.6], 1.5 * s, 0.45, 0.55);
     this.scorch(p, cannon ? 0.42 : 0.32);
-    if (this.flash.intensity < 10) {
-      this.flash.position.set(p.x, p.y + 0.6, p.z);
-      this.flash.intensity = cannon ? 10 : 4;
-    }
+    this.lights?.flash({ x: p.x, y: p.y + 0.6, z: p.z }, cannon ? 10 : 4, 0.6);
     this.shake = Math.max(this.shake, 0.3 * s);
   }
 
@@ -445,16 +361,25 @@ export class Effects {
 
   // ---------------------------------------------------------------- continuous
 
-  /** Called every frame for damaged buildings: smoke, and fire when badly hurt. */
+  /**
+   * Called every frame for a damaged building, at one of the places it's burning: a wisp of gray smoke
+   * when it's only hurt, thickening and blackening as severity goes to 1, with flames from about a third
+   * and embers off the worst of it.
+   */
   burning(p, severity, dt) {
-    if (Math.random() < dt * 14 * severity) {
-      this.soft.emit(p.x + rand(-0.25, 0.25), p.y + rand(0.3, 0.7), p.z + rand(-0.25, 0.25), rand(-0.1, 0.1) + 0.12, rand(0.4, 0.8), rand(-0.1, 0.1),
-        { life: rand(1.8, 3.2), size: rand(0.14, 0.22), grow: 2.2, color: soot(0.18, 0.36), alpha: 0.45 * severity + 0.15, drag: 0.4 });
+    if (Math.random() < dt * (3 + 11 * severity)) {
+      this.soft.emit(p.x + rand(-0.12, 0.12), p.y + rand(0.1, 0.3), p.z + rand(-0.12, 0.12), rand(-0.1, 0.1) + 0.12, rand(0.4, 0.8), rand(-0.1, 0.1),
+        { life: rand(1.8, 3.2), size: rand(0.12, 0.19) * (0.8 + 0.5 * severity), grow: 2.3, color: soot(0.34 - 0.22 * severity, 0.52 - 0.26 * severity),
+          alpha: 0.25 + 0.5 * severity, drag: 0.4, hot: severity > 0.35 ? 0.25 : 0 });
     }
-    if (severity > 0.5 && Math.random() < dt * 30 * severity) {
-      this.glow.emit(p.x + rand(-0.25, 0.25), p.y + rand(0.25, 0.6), p.z + rand(-0.25, 0.25), rand(-0.1, 0.1), rand(0.4, 1.0), rand(-0.1, 0.1),
-        { life: rand(0.3, 0.6), size: rand(0.12, 0.22), grow: -0.5, color: [2.4, 1.9, 1.1], cool: 1.4, drag: 1 });
+    if (severity <= 0.35) return;
+    const f = (severity - 0.35) / 0.65;
+    if (Math.random() < dt * (8 + 18 * f)) {
+      const size = rand(0.2, 0.34) * (0.7 + 0.6 * f);
+      this.glow.emit(p.x + rand(-0.1, 0.1), p.y + size * 0.4, p.z + rand(-0.1, 0.1), rand(-0.06, 0.06), rand(0.2, 0.55), rand(-0.06, 0.06),
+        { life: rand(0.35, 0.6), size, grow: -0.25, color: [2.6, 1.9, 1.0], cool: 1.3, drag: 0.5, kind: FLAME });
     }
+    if (Math.random() < dt * 5 * f) this.embers(p.x, p.y + 0.15, p.z, 1, 0.35);
   }
 
   update(dt) {
@@ -463,8 +388,6 @@ export class Effects {
     this.glow.update(dt);
     this.soft.update(dt);
     this.shake = Math.max(0, this.shake - dt * 1.8);
-    this.flash.intensity *= Math.pow(0.002, dt);
-    if (this.flash.intensity < 0.05) this.flash.intensity = 0;
 
     // Projectiles.
     const m = this.tmp;
@@ -475,7 +398,7 @@ export class Effects {
       p.t += dt / p.flight;
       if (p.t >= 1) {
         if (p.kind === 'bolt') this.blast(p.b);
-        else { this.spark(p.b, 6); this.onSound?.('arrowHit', p.b); }
+        else { this.thud(p.b, p.a); this.onSound?.('arrowHit', p.b); }
         continue;
       }
       const x = p.a.x + (p.b.x - p.a.x) * p.t, z = p.a.z + (p.b.z - p.a.z) * p.t;
@@ -511,33 +434,8 @@ export class Effects {
     arrows.mesh.count = ai;
     arrows.mesh.instanceMatrix.needsUpdate = true;
 
-    // Debris tumbles, bounces and settles.
-    const deb = this.debris;
-    let di = 0;
+    this.debris.update(dt);
     const color = new THREE.Color();
-    deb.items = deb.items.filter((d) => (d.life -= dt) > 0);
-    for (const d of deb.items) {
-      d.vy -= 9.8 * dt;
-      d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
-      const g = this.terrain.heightAt(d.x, d.z) + 0.03 * d.size;
-      if (d.y < g) {
-        d.y = g;
-        d.vy = Math.abs(d.vy) * 0.3;
-        d.vx *= 0.5; d.vz *= 0.5; d.spin *= 0.5;
-        if (Math.abs(d.vy) < 0.3) d.vy = 0;
-      }
-      d.rx += d.spin * dt; d.ry += d.spin * 0.7 * dt;
-      m.position.set(d.x, d.y, d.z);
-      m.rotation.set(d.rx, d.ry, 0);
-      m.scale.setScalar(d.size * Math.min(1, d.life / 0.6));
-      m.updateMatrix();
-      deb.mesh.setMatrixAt(di, m.matrix);
-      deb.mesh.setColorAt(di, color.setRGB(d.c[0], d.c[1], d.c[2]));
-      di++;
-    }
-    deb.mesh.count = di;
-    deb.mesh.instanceMatrix.needsUpdate = true;
-    if (deb.mesh.instanceColor) deb.mesh.instanceColor.needsUpdate = true;
 
     // Rings expand and fade.
     const rings = this.rings;
@@ -563,11 +461,14 @@ export class Effects {
       while (e.acc >= 1) {
         e.acc -= 1;
         this.soft.emit(e.x + rand(-0.2, 0.2), e.y, e.z + rand(-0.2, 0.2), rand(-0.1, 0.1) + 0.15, rand(0.6, 1.1), rand(-0.1, 0.1),
-          { life: rand(2.5, 4), size: rand(0.18, 0.28), grow: 2.4, color: soot(0.14, 0.34), alpha: 0.5, drag: 0.3, floor: e.y - 0.3 });
-        if (Math.random() < 0.3) {
-          this.glow.emit(e.x + rand(-0.2, 0.2), e.y - 0.15, e.z + rand(-0.2, 0.2), 0, rand(0.3, 0.7), 0,
-            { life: rand(0.3, 0.6), size: rand(0.12, 0.2), color: [2.4, 1.6, 0.8], cool: 1.4 });
+          { life: rand(2.5, 4), size: rand(0.18, 0.28), grow: 2.4, color: soot(0.14, 0.34), alpha: 0.5, drag: 0.3, hot: 0.2, floor: e.y - 0.3 });
+        // The wreck burns on underneath, dying down with the column.
+        if (Math.random() < 0.35) {
+          const size = rand(0.2, 0.34) * Math.min(1, 0.4 + e.life / 4);
+          this.glow.emit(e.x + rand(-0.25, 0.25), e.y - 0.25 + size * 0.4, e.z + rand(-0.25, 0.25), 0, rand(0.2, 0.5), 0,
+            { life: rand(0.3, 0.6), size, grow: -0.25, color: [2.4, 1.6, 0.8], cool: 1.4, kind: FLAME });
         }
+        if (Math.random() < 0.08) this.embers(e.x, e.y, e.z, 1, 0.4);
       }
       return e.life > 0;
     });
@@ -595,13 +496,14 @@ export class Effects {
     this.emitters.length = 0;
     this.rings.clear();
     this.terrain.marks.clear();
-    this.flash.intensity = 0;
+    this.lights?.clear();
     this.shake = 0;
   }
 
   dispose() {
     this.clear();
-    for (const o of [this.glow.points, this.soft.points, this.arrows.mesh, this.debris.mesh, this.rings.mesh, this.flash]) {
+    this.debris.dispose();
+    for (const o of [this.glow.points, this.soft.points, this.arrows.mesh, this.rings.mesh]) {
       this.scene.remove(o);
       o.geometry?.dispose();
       o.material?.dispose();
