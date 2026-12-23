@@ -350,13 +350,14 @@ function fitShadows(view, dist) {
 
 const WINDOW = '#ffb469';
 
-/** After dark every finished building throws a little light from its front (the pool lights the nearest: lights.js). */
+/** After dark every finished building throws a little light from its front (the pool lights the nearest, the rest spill on the ground: lights.js). */
 function windowLights(view) {
   const s = view.buildingScale, power = view.mood.windows;
   for (const [id, rec] of view.buildings) {
     if (!rec.b.completed || rec.yaw == null) continue;
     const x = rec.b.x + 0.5 + Math.sin(rec.yaw) * 0.5 * s, z = rec.b.y + 0.5 + Math.cos(rec.yaw) * 0.5 * s;
-    view.lights.hold(`window${id}`, spot.set(x, view.terrain.heightAt(x, z) + 0.35 * s, z), WINDOW, power, 3.4 * s, 0.06);
+    const ground = view.terrain.heightAt(x, z);
+    view.lights.hold(`window${id}`, spot.set(x, ground + 0.35 * s, z), WINDOW, power, 3.4 * s, 0.06, ground);
   }
 }
 

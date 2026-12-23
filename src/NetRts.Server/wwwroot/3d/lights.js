@@ -11,8 +11,10 @@ const MOST = Math.max(...RUNGS.map((r) => r.lights ?? 0));
 const EASE = 7;                // a lasting light comes up, and a light that lost its place goes down, in about 1/EASE seconds
 
 const FLASH = '#ffb070', FIRE = '#ff8a3c';
+const SPILLS = 256;            // patches of spilled light at once
+const SPILL_REACH = 0.4, SPILL_POWER = 0.028;   // a patch's size by its light's reach, and its brightness by its power
 
-const frustum = new THREE.Frustum(), m4 = new THREE.Matrix4(), ball = new THREE.Sphere();
+const frustum = new THREE.Frustum(), m4 = new THREE.Matrix4(), ball = new THREE.Sphere(), tint = new THREE.Color();
 
 // These lights are small and what they fall on is rough, so they light with the matte part of the shading
 // alone. three.js would work out each one's shine on every pixel as well, the costlier half, lit or dark.
@@ -36,6 +38,21 @@ export class Lights {
     this.held = new Map();     // key -> the lasting ones among them
     this.frame = 0;
     this.time = 0;
+    // A lasting light the pool has no room for still spills on the ground: a soft warm patch, not a light.
+    this.spill = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      vertexShader: `
+        varying vec2 vP; varying vec3 vCol;
+        void main() { vP = position.xz; vCol = instanceColor; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        varying vec2 vP; varying vec3 vCol;
+        void main() { float f = max(0.0, 1.0 - dot(vP, vP)); gl_FragColor = vec4(vCol * f * f, 1.0); }`,
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
+    }), SPILLS);
+    this.spill.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(SPILLS * 3), 3);
+    this.spill.frustumCulled = false;
+    this.spill.count = 0;
+    this.spill.renderOrder = 1;
+    scene.add(this.spill);
   }
 
   /** How many of the pool are in the scene (a rung's `lights`). */
@@ -61,10 +78,10 @@ export class Lights {
 
   /**
    * A light that lasts (a fire, a window): call it every frame it burns, with the same key. It flickers
-   * by `flicker` of its power, and goes out when a frame passes without the call.
+   * by `flicker` of its power, and goes out when a frame passes without the call. ground: the height of
+   * the ground under it, for one that spills there when the pool has no light for it (a window).
    */
-  hold(key, pos, color, power, reach = 6, flicker = 0) {
-    if (!this.size) return;
+  hold(key, pos, color, power, reach = 6, flicker = 0, ground = null) {
     let s = this.held.get(key);
     if (!s) {
       s = { key, pos: new THREE.Vector3(), color: new THREE.Color(), reach, score: 0, lasting: true, phase: this.held.size * 2.4 };
@@ -76,6 +93,7 @@ export class Lights {
     s.steady = power;
     s.flicker = flicker;
     s.reach = reach;
+    s.ground = ground;
     s.seen = this.frame;
   }
 
@@ -96,7 +114,6 @@ export class Lights {
     }
     this.sources = live;
     this.frame++;
-    if (!this.size) return;
 
     // What each is worth: how bright, and how big its pool of light is on screen. Out of shot: nothing.
     frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -135,6 +152,20 @@ export class Lights {
       p.light.distance = p.src.reach;
       p.light.intensity = p.src.now * p.shown;
     }
+
+    // The rest spill: as much as the pool isn't showing of each, so one gives way to the other smoothly.
+    const shown = new Map(pool.map((p) => [p.src, p.shown]));
+    let n = 0;
+    for (const s of live) {
+      const part = s.ground == null || s.score <= 0 ? 0 : 1 - (shown.get(s) ?? 0);
+      if (part < 0.02 || n >= SPILLS) continue;
+      const r = s.reach * SPILL_REACH;
+      this.spill.setMatrixAt(n, m4.makeScale(r, 1, r).setPosition(s.pos.x, s.ground + 0.03, s.pos.z));
+      this.spill.setColorAt(n++, tint.copy(s.color).multiplyScalar(Math.min(1, s.now * SPILL_POWER) * part));
+    }
+    this.spill.count = n;
+    this.spill.visible = n > 0;
+    this.spill.instanceMatrix.needsUpdate = this.spill.instanceColor.needsUpdate = n > 0;
   }
 
   /**
@@ -158,5 +189,6 @@ export class Lights {
     this.sources = [];
     this.held.clear();
     for (const p of this.pool) { p.src = null; p.shown = 0; p.light.intensity = 0; }
+    this.spill.count = 0;
   }
 }
