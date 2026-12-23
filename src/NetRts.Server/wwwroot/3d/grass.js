@@ -130,6 +130,9 @@ function plant(terrain) {
   const R = rng(seed * 104729 + 7);
   const starts = terrain.map.startPositions || [];
   const at = survey(terrain);
+  // The tiles within reach of a base's yard, so that only tufts there measure how far each base is.
+  const yards = new Set();
+  for (const p of starts) for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) yards.add((p.y + j) * 4096 + p.x + i);
   const items = [];
   for (let z = -EDGE; z < H + EDGE; z += SPACING) {
     for (let x = -EDGE; x < W + EDGE; x += SPACING) {
@@ -139,7 +142,7 @@ function plant(terrain) {
       if (cliff > 0.04) continue;
       // Meadows and bare patches; a little thinner where bases start, so the yards read clearly.
       let dens = smoothstep(0.3, 0.6, meadow) * 0.85 + 0.15 - dry * 0.5;
-      if (starts.some((p) => Math.hypot(p.x + 0.5 - jx, p.y + 0.5 - jz) < 2.5)) dens *= 0.35;
+      if (yards.has(Math.floor(jz) * 4096 + Math.floor(jx)) && starts.some((p) => Math.hypot(p.x + 0.5 - jx, p.y + 0.5 - jz) < 2.5)) dens *= 0.35;
       if (R() > dens) continue;
       // Flowers keep to the lush meadows, in drifts, each drift mostly one color.
       const drift = meadow > 0.52 ? fbm(jx * 0.4, jz * 0.4, seed + 123) : 0;

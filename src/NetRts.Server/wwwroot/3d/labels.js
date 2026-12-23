@@ -24,7 +24,7 @@ export function updateNameTags(view) {
       el.className = 'map3d-label';
       el.style.setProperty('--pc', `#${teamOf(slot).getHexString(THREE.SRGBColorSpace)}`);
       obj = new CSS2DObject(el);
-      view.scene.add(obj);
+      view.tags.add(obj);
       view.labelObjs.set(slot, obj);
     }
     const who = names.get(slot) ?? `Player ${slot + 1}`;
@@ -76,7 +76,7 @@ export function updateWorkTags(view) {
       bar.append(document.createElement('span'));
       el.append(text, bar);
       obj = new CSS2DObject(el);
-      view.scene.add(obj);
+      view.tags.add(obj);
       view.workObjs.set(id, obj);
     }
     const text = job.more > 0 ? `${job.label} +${job.more}` : job.label;

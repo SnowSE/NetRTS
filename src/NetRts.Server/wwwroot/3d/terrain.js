@@ -102,7 +102,8 @@ export class Terrain {
     const c = this.cliff(x, z);
     this.lastCliff = c;
     const ground = (fbm(x * 0.08, z * 0.08, s + 3) - 0.5) * 0.4;
-    const plateau = 1.3 + fbm(x * 0.1, z * 0.1, s + 5) * 1.3 + (noise2(x * 1.1, z * 1.1, s + 9) - 0.5) * 0.14;
+    // Open ground, most of the map, has no plateau in it and doesn't work one out.
+    const plateau = c === 0 ? 0 : 1.3 + fbm(x * 0.1, z * 0.1, s + 5) * 1.3 + (noise2(x * 1.1, z * 1.1, s + 9) - 0.5) * 0.14;
     let h = ground * (1 - c * 0.6) + c * plateau * this.relief;
     const d = this.outside(x, z);
     if (d > 0) {

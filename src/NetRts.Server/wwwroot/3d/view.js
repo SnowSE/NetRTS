@@ -117,6 +117,7 @@ export class View3D {
     container.appendChild(this.labels.domElement);
 
     this.scene = new THREE.Scene();
+    this.scene.add(this.tags = new THREE.Group());   // every label, so drawing them looks through these and not the whole scene
     this.camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.08, 900);
     this.clock = new THREE.Clock();
     this.models = buildModels(badger);
@@ -152,7 +153,7 @@ export class View3D {
     this.terrain = new Terrain(map, { relief: this.relief, landmarks: this.badger });
     this.landmarkLabels?.forEach((o) => o.removeFromParent());
     this.landmarkLabels = (this.terrain.landmarkTags || []).map(landmarkTag);
-    this.landmarkLabels.forEach((o) => this.scene.add(o));
+    this.landmarkLabels.forEach((o) => this.tags.add(o));
     this.terrain.uniforms.uGrid.value = this.grid ? 1 : 0;
     this.scene.add(this.terrain.group);
     const span = Math.max(map.width, map.height);
@@ -631,7 +632,7 @@ export class View3D {
     if ((this.tidyT = (this.tidyT ?? 0) + dt) > 0.15 && !this.manual) { this.tidyT = 0; declutter(this, this.w, this.h); }
     const far = this.rig.cur.dist > 30;
     if (far !== this.workFar) { this.workFar = far; this.labels.domElement.classList.toggle('work-far', far); }
-    this.labels.render(this.scene, this.camera);
+    this.labels.render(this.tags, this.camera);
     this.pace.update();
   }
 
