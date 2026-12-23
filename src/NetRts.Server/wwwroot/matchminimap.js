@@ -176,6 +176,13 @@ export function matchMinimap(frame, view3d, { scope }) {
     stats.outlineMs += performance.now() - t0;
   }
 
+  // The box's width is read when it changes, not every frame: asking for it lays the whole page out, and
+  // the 3D view's labels have just moved (it was the costliest script on the page, 64 ms of every second).
+  let resized = true;
+  const watch = new ResizeObserver(() => { resized = true; });
+  watch.observe(field);
+  scope.cleanup(() => watch.disconnect());
+
   let raf = 0;
   function tick() {
     raf = requestAnimationFrame(tick);
@@ -191,11 +198,11 @@ export function matchMinimap(frame, view3d, { scope }) {
     if (!colors.length) readTheme();
     if (!ground) { paintGround(); fresh = true; }
     const s = view3d.state;
-    if (s && (fresh || s !== state || view3d.vision !== vision || view3d.visRows !== rows || field.clientWidth !== size)) {
+    if (s && (fresh || resized || s !== state || view3d.vision !== vision || view3d.visRows !== rows)) {
       state = s;
       vision = view3d.vision;
       rows = vision == null ? null : view3d.visRows;
-      size = field.clientWidth;
+      if (resized) { resized = false; size = field.clientWidth; }
       if (size) drawField(s);
     }
     outline(fresh);

@@ -17,12 +17,17 @@
  * GPU. Every different number is another copy of some fifty shaders to build (two to three seconds of
  * work), so the rungs share two: none and six. fxaa: the one-pass anti-aliasing, on the rungs that can't
  * afford smaa's three.
+ *
+ * What a frame costs the graphics card, pass by pass (timer queries, Radeon 780M, 2544x1584, a
+ * sixteen-player battle seen from the overview, December 2026): the scene 7.3 ms (9.3 with ambient
+ * occlusion), bloom 2.0, the finish 1.4, smaa 4.2, fxaa 1.2. Medium with smaa was 16 ms and could not
+ * hold sixty frames a second; with fxaa it is 12.
  */
 export const RUNGS = [
   { name: 'Low', scale: 0.5, cap: 1, bloom: false, smaa: false, fxaa: true, ao: 0, dof: false, shadow: 1024, shadowEvery: 3, grass: 0, lights: 0 },
   { name: 'Low', scale: 0.7, cap: 1, bloom: true, smaa: false, fxaa: true, ao: 0, dof: false, shadow: 1024, shadowEvery: 2, grass: 0.2, lights: 0 },
-  { name: 'Medium', scale: 0.85, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.35, lights: 6 },
-  { name: 'Medium', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.5, lights: 6 },
+  { name: 'Medium', scale: 0.85, cap: 1.5, bloom: true, smaa: false, fxaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.35, lights: 6 },
+  { name: 'Medium', scale: 1, cap: 1.5, bloom: true, smaa: false, fxaa: true, ao: 0, dof: false, shadow: 2048, shadowEvery: 1, grass: 0.5, lights: 6 },
   { name: 'High', scale: 1, cap: 1.5, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.6, lights: 6 },
   { name: 'High', scale: 1, cap: 2, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 0.7, lights: 6 },
   { name: 'Ultra', scale: 1.25, cap: 2.5, bloom: true, smaa: true, ao: 0.5, dof: true, shadow: 4096, shadowEvery: 1, grass: 1, lights: 6 },

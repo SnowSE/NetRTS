@@ -83,11 +83,12 @@ export class Lake {
 
 /**
  * The surface of still water. The geometry gives each corner's `depth` (world units; the shore is where it
- * crosses 0); `uniforms.uTime` moves the ripples.
+ * crosses 0); `uniforms.uTime` moves the ripples, and `uniforms.uWater` is how much of the sky and the sun
+ * it gives back (a mood's `water`: 1 by day).
  */
 export function waterMaterial(uniforms) {
   const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0, transparent: true });
-  const own = { uTime: uniforms.uTime, uDeep: { value: new THREE.Color('#1f4f61') }, uShallow: { value: new THREE.Color('#5f9c93') } };
+  const own = { uTime: uniforms.uTime, uWater: uniforms.uWater, uDeep: { value: new THREE.Color('#1f4f61') }, uShallow: { value: new THREE.Color('#5f9c93') } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, own);
     sh.vertexShader = sh.vertexShader
@@ -98,7 +99,7 @@ export function waterMaterial(uniforms) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vDepth; varying vec2 vAt;
-        uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow;
+        uniform float uTime; uniform float uWater; uniform vec3 uDeep; uniform vec3 uShallow;
         float whash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float wnoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -124,9 +125,14 @@ export function waterMaterial(uniforms) {
         // The sky in the water: more of it the flatter the water is seen, in whatever light the sky has now.
         #if NUM_HEMI_LIGHTS > 0
           float glance = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 4.0);
-          totalEmissiveRadiance += hemisphereLights[0].skyColor * (0.05 + glance * 0.75);
+          totalEmissiveRadiance += hemisphereLights[0].skyColor * (0.05 + glance * 0.75) * uWater;
           diffuseColor.rgb *= 1.0 - glance * 0.6;
-        #endif`);
+        #endif`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // After dark the fill light is turned up so the field can be played on; the water would shine
+        // back three times the sky it has, and glitter under the moon like noon. uWater holds it down.
+        reflectedLight.directSpecular *= uWater;
+        reflectedLight.indirectSpecular *= uWater;`);
   };
   mat.customProgramCacheKey = () => 'netrts-water';
   return mat;

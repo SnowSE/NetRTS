@@ -21,7 +21,7 @@ const sunFrom = (elevation, azimuth) => new THREE.Vector3().setFromSphericalCoor
  * After dark the "sun" is whatever lights the field (the last glow in the west, the moon) and skySun is
  * where the real one has got to, below the horizon, for the sky's color. glow: how much brighter lit
  * windows are than by day; windows: the power of the light each building throws from its front (0: none);
- * stars: how bright; skyTint: a color over the sky. Both are kept bright enough to play by: it is a moonlit night, not a dark one, and
+ * stars: how bright; skyTint: a color over the sky; water: how much of the sky and sun the lake gives back (1 by day). Both are kept bright enough to play by: it is a moonlit night, not a dark one, and
  * team colors, rings and rim light don't depend on the light at all.
  */
 export const MOODS = {
@@ -50,18 +50,18 @@ export const MOODS = {
     grade: { warm: [1.0, 1.0, 0.98], cool: [0.94, 0.98, 1.04], split: 0.3, contrast: 1.04, saturation: 0.9, vignette: 0.45 },
   },
   dusk: {
-    sun: sunFrom(16, 262), skySun: sunFrom(1.5, 262), sunColor: '#ffa582', sunI: 2.7, shadow: 0.7,
+    sun: sunFrom(16, 262), skySun: sunFrom(1.5, 262), sunColor: '#ffa582', sunI: 2.4, shadow: 0.7,
     sky: { turbidity: 9, rayleigh: 3.2, mieCoefficient: 0.012, mieDirectionalG: 0.9 },
     hemi: ['#a79ae6', '#5a4650', 1.4], env: 0.8, exposure: 1.3, fog: '#b9a2b8', fogFar: 3.6,
     grade: { warm: [1.12, 0.98, 0.86], cool: [0.84, 0.9, 1.16], split: 0.85, contrast: 1.08, saturation: 1.02, vignette: 0.6 },
-    glow: 2.2, windows: 2.2, stars: 0.35,
+    glow: 2.2, windows: 2.2, stars: 0.35, water: 0.6,
   },
   night: {
     sun: sunFrom(50, 150), skySun: sunFrom(-9, 300), sunColor: '#8fb0ff', sunI: 2.6, shadow: 0.8,
     sky: { turbidity: 2, rayleigh: 0.6, mieCoefficient: 0.002, mieDirectionalG: 0.8 },
     hemi: ['#5a76c4', '#232c44', 1.5], env: 1.2, exposure: 1.15, fog: '#1c2a48', fogFar: 3.4,
     grade: { warm: [1.06, 1.0, 0.92], cool: [0.84, 0.94, 1.18], split: 0.7, contrast: 1.1, saturation: 0.94, vignette: 0.6 },
-    glow: 3.2, windows: 3.4, stars: 1, skyTint: '#5f86ff',
+    glow: 3.2, windows: 3.4, stars: 1, skyTint: '#5f86ff', water: 0.28,
   },
 };
 
@@ -135,6 +135,7 @@ export function applyMood(view, name) {
   view.hemi.intensity = mood.hemi[2];
   view.scene.fog.color.set(mood.fog);
   view.renderer.toneMappingExposure = mood.exposure;
+  if (view.terrain) view.terrain.uniforms.uWater.value = mood.water ?? 1;
   view.effects?.setLight(mood);
   if (view.gradePass) setGrade(view.gradePass, mood);
   GLOW.value = GLOW.day * (mood.glow ?? 1);

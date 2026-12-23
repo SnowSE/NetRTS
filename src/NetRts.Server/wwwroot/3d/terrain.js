@@ -51,6 +51,7 @@ export class Terrain {
       uPathCol: { value: C('#8a7356') },
       uBurnCol: { value: C('#1d1812') },
       uGrid: { value: 0 },
+      uWater: { value: 1 },
       uMapSize: { value: new THREE.Vector2(this.W, this.H) },
       uVis: { value: null },
       uVisOn: { value: 0 },
