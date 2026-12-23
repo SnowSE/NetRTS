@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, rng, smoothstep } from './noise.js';
+import { UNDER_FOG } from './surface.js';
 
 const MAX_TUFTS = 360000;
 const SPACING = 0.16;     // tiles between candidate tufts, before the meadows thin them
@@ -69,7 +70,7 @@ function grassMaterial(terrain) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uMarks: u.uMarks, uMapSize: u.uMapSize, uTime: u.uTime, uVis: u.uVis, uVisOn: u.uVisOn });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uMarks; uniform vec2 uMapSize; uniform float uTime; uniform sampler2D uVis; uniform float uVisOn;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uMarks; uniform vec2 uMapSize; uniform float uTime; uniform sampler2D uVis; uniform float uVisOn;' + UNDER_FOG)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
           vec4 root = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
@@ -82,10 +83,7 @@ function grassMaterial(terrain) {
           float sway = sin(uTime * 1.5 + root.x * 0.7 + root.z * 0.45) + 0.45 * sin(uTime * 2.6 + root.x * 1.9 - root.z * 0.8);
           transformed.xz += vec2(0.7, 0.35) * sway * 0.12 * position.y * keep;
           // Under the fog of war the grass dims with the ground it stands on (surface.js).
-          if (uVisOn > 0.5 && inMap > 0.5) {
-            float gray = dot(vColor.rgb, vec3(0.3, 0.59, 0.11));
-            vColor.rgb = mix(vec3(gray) * vec3(0.32, 0.36, 0.45), vColor.rgb, texture2D(uVis, m).r);
-          }
+          vColor.rgb = underFog(vColor.rgb, root.xz);
         }`);
   };
   mat.customProgramCacheKey = () => 'netrts-grass';

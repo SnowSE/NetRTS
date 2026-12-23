@@ -822,6 +822,15 @@ public sealed class MatchHost
         }
     }
 
+    /// <summary>Score and army so far, for a viewer who joins a running match part-way; null when there is nothing kept (not started, over, or a pick-up game).</summary>
+    public MatchSeriesDto? GetSeries()
+    {
+        lock (_gate)
+        {
+            return _frameRecorder?.Series();
+        }
+    }
+
     /// <summary>Adds the current tick to the recorded frames; seals them when the match is over. Call under the lock.</summary>
     private void RecordFrame()
     {

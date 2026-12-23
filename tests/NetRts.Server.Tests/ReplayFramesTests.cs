@@ -121,6 +121,48 @@ public class ReplayFramesTests(ServerFactory factory) : IClassFixture<ServerFact
     }
 
     /// <summary>An idle bot faces a house bot for a while, then surrenders (the rusher attacks by tick ~150 and wins by ~215).</summary>
+    [Fact]
+    public async Task The_manifest_carries_score_and_army_over_the_match()
+    {
+        var (matchId, _) = await PlayAsync(ticks: 123, houseBot: "rusher");
+        var http = factory.CreateClient();
+        var manifest = await ManifestAsync(http, matchId);
+        var frames = await FramesAsync(http, matchId, manifest);
+        var series = manifest.Series!;
+
+        Assert.Equal(NetRts.Server.Matches.ReplayFrameRecorder.SeriesStep, series.Step);
+        Assert.Equal(manifest.LastTick, series.Ticks[^1]);
+        Assert.Equal(frames.Where(f => f.Tick % series.Step == 0 || f.Tick == manifest.LastTick).Select(f => f.Tick), series.Ticks);
+        Assert.Equal(series.Ticks.Count, series.Score.Count);
+        Assert.Equal(series.Ticks.Count, series.Army.Count);
+        for (var i = 0; i < series.Ticks.Count; i++)
+        {
+            var frame = frames[series.Ticks[i]];
+            foreach (var p in frame.Players)
+            {
+                Assert.Equal(p.Score.Total, series.Score[i][p.Slot]);
+                Assert.Equal(frame.Units.Count(u => u.Owner == p.Slot && u.Type != UnitType.Worker), series.Army[i][p.Slot]);
+            }
+        }
+
+        // Over: the running match's own endpoint has nothing more to say.
+        Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync($"/api/v1/matches/{matchId}/series", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_running_match_gives_its_series_so_far()
+    {
+        var (client, _) = await factory.NewPlayerAsync("ser");
+        var match = await client.CreateMatchAsync(new CreateMatchRequest { HouseBots = ["sitter"] }, Ct);
+        var host = factory.Matches.Get(match.MatchId)!;
+        host.Advance(12);
+
+        var series = (await factory.CreateClient().GetFromJsonAsync<MatchSeriesDto>($"/api/v1/matches/{match.MatchId}/series", NetRtsClient.JsonOptions, Ct))!;
+        Assert.Equal([0, 5, 10, 12], series.Ticks);
+        Assert.All(series.Score, row => Assert.Equal(2, row.Count));
+        await client.SurrenderAsync(match.MatchId, Ct);
+    }
+
     private async Task<(Guid MatchId, MatchResultDto Result)> PlayAsync(int ticks, string houseBot = "sitter")
     {
         var (client, _) = await factory.NewPlayerAsync("rec");

@@ -355,6 +355,25 @@ public sealed record ReplaySurrenderDto(int Tick, int Slot);
 public sealed record ReplayBoostDto(int Tick, int Slot);
 
 /// <summary>
+/// Score and army over a match, sampled every <see cref="Step"/> ticks and at its last tick: what the
+/// match page's graphs draw, so a viewer needn't read every frame to see the whole match.
+/// </summary>
+public sealed record MatchSeriesDto
+{
+    /// <summary>Ticks between samples.</summary>
+    public int Step { get; init; }
+
+    /// <summary>The tick of each sample, oldest first.</summary>
+    public IReadOnlyList<int> Ticks { get; init; } = [];
+
+    /// <summary>Per sample, each player's total score by slot.</summary>
+    public IReadOnlyList<IReadOnlyList<int>> Score { get; init; } = [];
+
+    /// <summary>Per sample, each player's fighting units (every unit that isn't a worker) by slot.</summary>
+    public IReadOnlyList<IReadOnlyList<int>> Army { get; init; } = [];
+}
+
+/// <summary>
 /// How to play back a finished match frame by frame: what spectators saw on every tick, in chunks of
 /// <see cref="ChunkTicks"/> ticks. Fetch chunk <c>n</c> from <c>/frames/{n}</c>: newline-separated
 /// <see cref="SpectatorStateDto"/>s for ticks <c>n * ChunkTicks</c> onward, one per line.
@@ -381,6 +400,10 @@ public sealed record ReplayFramesDto
     public bool Rebuilt { get; init; }
 
     public required MapDto Map { get; init; }
+
+    /// <summary>Score and army over the whole match. Left out for matches recorded before it was kept.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MatchSeriesDto? Series { get; init; }
 
     /// <summary>The whole play-by-play, oldest first.</summary>
     public IReadOnlyList<GameEventDto> Events { get; init; } = [];

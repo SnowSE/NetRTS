@@ -330,6 +330,12 @@ public static class MatchEndpoints
             .ProducesErrors()
             .WithSummary("Omniscient view of a live match for spectators.");
 
+        matches.MapGet("/{matchId:guid}/series", (Guid matchId, MatchManager manager) =>
+                manager.Get(matchId)?.GetSeries() is { } series ? Results.Ok(series) : ApiErrors.NotFound("Live match"))
+            .Produces<MatchSeriesDto>()
+            .ProducesErrors()
+            .WithSummary("A running match's score and army so far, a sample every few ticks (a finished match has it in /frames).");
+
         matches.MapGet("/{matchId:guid}/standings", (Guid matchId, MatchManager manager, LeagueMatchManager leagues) =>
                 leagues.Find(matchId) is { } league ? Results.Ok(leagues.Standings(league))
                 : manager.Get(matchId) is { } host ? Results.Ok(new[] { LeagueMatchManager.StandingsOf(host) })

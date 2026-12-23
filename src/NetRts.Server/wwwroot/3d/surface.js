@@ -9,6 +9,20 @@
 import * as THREE from 'three';
 import { hash2, rng } from './noise.js';
 
+/**
+ * GLSL: a color at a spot on the field (tiles), as it shows to the chosen player: gray and dim where the
+ * fog of war lies, untouched where they can see, off the field or with no player chosen. The ground uses
+ * it, and so does whatever stands on the ground (grass.js, scenery.js), by where its root is. Needs the
+ * terrain's uVis, uVisOn and uMapSize.
+ */
+export const UNDER_FOG = `
+  vec3 underFog(vec3 color, vec2 at) {
+    vec2 m = at / uMapSize;
+    if (uVisOn < 0.5 || m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) return color;
+    float gray = dot(color, vec3(0.3, 0.59, 0.11));
+    return mix(vec3(gray) * vec3(0.32, 0.36, 0.45), color, texture2D(uVis, m).r);
+  }`;
+
 const N = 512;              // texels along a picture's side
 const GROUND_SCALE = 0.31;  // pictures per tile on flat ground: one covers a little over three tiles
 const ROCK_SCALE = 0.45;    // and on a cliff face: a little over two tiles wide and high
@@ -203,6 +217,7 @@ export function releaseSurface() {
 const HEAD = `
   varying vec3 vWorld; varying vec3 vWorldN; varying vec2 vSurf;
   uniform float uGrid; uniform vec2 uMapSize; uniform sampler2D uVis; uniform float uVisOn; uniform float uTime;
+  ${UNDER_FOG}
   uniform sampler2D uMarks; uniform vec3 uPathCol; uniform vec3 uBurnCol;
   uniform sampler2D uSurf; uniform sampler2D uSurfN; uniform sampler2D uRock;
   uniform vec3 uDirtCol; uniform vec3 uStrata[5]; uniform vec3 uRockDark; uniform vec3 uPeakCol;
@@ -291,11 +306,7 @@ const PAINT = `#include <color_fragment>
     float cloud = vnoise((p + wind) * 0.045) * 0.65 + vnoise((p + wind * 1.4) * 0.11) * 0.35;
     diffuseColor.rgb *= 1.0 - smoothstep(0.55, 0.78, cloud) * 0.24;
     // Fog of war for the chosen player.
-    if (uVisOn > 0.5 && inMap > 0.5) {
-      float vis = texture2D(uVis, p / uMapSize).r;
-      float g = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-      diffuseColor.rgb = mix(vec3(g) * vec3(0.32, 0.36, 0.45), diffuseColor.rgb, vis);
-    }
+    diffuseColor.rgb = underFog(diffuseColor.rgb, p);
   }`;
 
 /**

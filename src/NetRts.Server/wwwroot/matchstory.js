@@ -2,7 +2,7 @@
 // (matchseries.js) drawn in the side column (matchgraph.js), and the end screen (matchend.js) with the
 // "Results" button that brings it back. The match page (spectate.js) feeds it frames and events and says
 // when the match is at its end; it loads after the page is up, since none of it is needed to start watching.
-import { html, setHtml, displayName, slotVar } from './util.js';
+import { api, html, setHtml, displayName, slotVar } from './util.js';
 import { say } from './lore.js';
 import { onScreen } from './matchpanels.js';
 import { momentsOf, momentLog } from './matchmoments.js';
@@ -20,7 +20,7 @@ export function matchStory({ root, scope, names, matchId, hidden, act, onMoments
   const $ = (id) => root.querySelector('#' + id);
   const section = $('graph-sec'), pill = $('result-pill');
   let series = matchSeries(), liveLog = momentLog(), moments = null;
-  let graph = null, last = null, tick = null, isReplay = false;
+  let graph = null, last = null, tick = null, isReplay = false, askedSoFar = false;
   let end = null, endLoading = null, endData = null, endKey = '';
 
   // ---------- the graph in the side column
@@ -80,6 +80,11 @@ export function matchStory({ root, scope, names, matchId, hidden, act, onMoments
     /** A frame on show (live, or a replay's): its sample for the graphs, and the playhead. */
     frame(s) {
       tick = s.tick;
+      // Joining a match part-way: what the graphs missed, once. (A pick-up game keeps none: 404.)
+      if (!isReplay && !askedSoFar && s.status !== 'Completed' && s.tick > series.step) {
+        askedSoFar = true;
+        scope.wait(api(`/api/v1/matches/${matchId()}/series`)).then((dto) => { if (!isReplay) { series.fill(dto); drawGraph(); } }).catch(() => {});
+      }
       const fresh = series.add(s);
       if (!canDraw()) return;
       if (graph && isReplay) graph.setTick(tick);
@@ -87,7 +92,7 @@ export function matchStory({ root, scope, names, matchId, hidden, act, onMoments
     },
     /** A live frame's events, kept for the end screen. */
     events(list) { liveLog.add(list); },
-    /** A replay has started: its moments from the manifest, and the whole match's graph read ahead from its frames. */
+    /** A replay has started: its moments and the whole match's graph, both from the manifest. */
     replay(manifest) {
       isReplay = true;
       last = manifest.lastTick;
@@ -97,7 +102,9 @@ export function matchStory({ root, scope, names, matchId, hidden, act, onMoments
       graph = null;
       drawnVersion = -1;
       drawGraph();
-      // Not for a viewer saving data: their graph fills in from the frames they watch.
+      if (manifest.series) { series.fill(manifest.series); drawGraph(); return; }
+      // Recorded before the server kept the series: read it from the frames. Not for a viewer saving data:
+      // their graph fills in from the frames they watch.
       if (!navigator.connection?.saveData) scope.later(() => sampleReplay(series, matchId(), manifest, { scope, onChunk: drawGraph }), 2500);
     },
     /** The side column has come back into view. */

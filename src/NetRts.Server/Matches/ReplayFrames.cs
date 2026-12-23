@@ -36,6 +36,15 @@ public sealed class ReplayFrameRecorder
     private int _lastEventsCount;
     private int _lastTick = -1;
 
+    // Score and army every SeriesStep ticks, and the latest frame's (the match's last tick counts whatever the step).
+    private readonly List<int> _seriesTicks = [];
+    private readonly List<int[]> _seriesScore = [];
+    private readonly List<int[]> _seriesArmy = [];
+    private (int Tick, int[] Score, int[] Army)? _latest;
+
+    /// <summary>Ticks between samples of the score and army series.</summary>
+    public const int SeriesStep = 5;
+
     /// <summary>Adds the frame for the current tick; a second frame for the same tick (a surrender) replaces the first.</summary>
     public void Add(SpectatorStateDto frame)
     {
@@ -57,6 +66,58 @@ public sealed class ReplayFrameRecorder
         _lastTick = frame.Tick;
         _events.AddRange(frame.Events);
         _lastEventsCount = frame.Events.Count;
+        Sample(frame);
+    }
+
+    /// <summary>The frame's score and army by slot, kept if its tick is on the step (a second frame for a tick replaces the first).</summary>
+    private void Sample(SpectatorStateDto frame)
+    {
+        var slots = frame.Players.Count == 0 ? 0 : frame.Players.Max(p => p.Slot) + 1;
+        int[] score = new int[slots], army = new int[slots];
+        foreach (var p in frame.Players)
+        {
+            score[p.Slot] = p.Score.Total;
+        }
+
+        foreach (var u in frame.Units)
+        {
+            if (u.Type != UnitType.Worker && u.Owner >= 0 && u.Owner < slots)
+            {
+                army[u.Owner]++;
+            }
+        }
+
+        _latest = (frame.Tick, score, army);
+        if (frame.Tick % SeriesStep != 0)
+        {
+            return;
+        }
+
+        if (_seriesTicks.Count > 0 && _seriesTicks[^1] == frame.Tick)
+        {
+            _seriesScore[^1] = score;
+            _seriesArmy[^1] = army;
+            return;
+        }
+
+        _seriesTicks.Add(frame.Tick);
+        _seriesScore.Add(score);
+        _seriesArmy.Add(army);
+    }
+
+    /// <summary>The series so far, ending with the latest frame: a copy, safe to hand out while the match runs.</summary>
+    public MatchSeriesDto Series()
+    {
+        List<int> ticks = [.. _seriesTicks];
+        List<IReadOnlyList<int>> score = [.. _seriesScore], army = [.. _seriesArmy];
+        if (_latest is { } last && (ticks.Count == 0 || ticks[^1] != last.Tick))
+        {
+            ticks.Add(last.Tick);
+            score.Add(last.Score);
+            army.Add(last.Army);
+        }
+
+        return new MatchSeriesDto { Step = SeriesStep, Ticks = ticks, Score = score, Army = army };
     }
 
     /// <summary>
@@ -82,6 +143,7 @@ public sealed class ReplayFrameRecorder
             RulesVersion = rulesVersion,
             Rebuilt = rebuilt,
             Map = map,
+            Series = Series(),
             Events = _events,
         };
         return new RecordedFrames(ChunkTicks, chunks, _lastTick, rulesVersion, rebuilt,

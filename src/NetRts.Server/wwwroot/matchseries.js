@@ -1,6 +1,7 @@
-// Score and army over a match, a sample every few ticks: what the graphs draw (matchgraph.js). A live
-// match adds each frame as it comes; a replay also reads ahead through its recorded chunks, a few frames
-// from each, so the whole match is known without playing it.
+// Score and army over a match, a sample every few ticks: what the graphs draw (matchgraph.js). The server
+// keeps the same series as a match runs (ReplayFrameRecorder), so a replay has the whole match from its
+// manifest and someone joining a live match gets what they missed. A match recorded before the server
+// kept it is read ahead from its chunks instead, a few frames from each.
 import { totalOf } from './util.js';
 import { loadFrames } from './framechunks.js';
 
@@ -30,6 +31,21 @@ export function matchSeries(step = 5) {
       sorted = null;
       this.version++;
       return true;
+    },
+    /**
+     * Takes the server's own series ({ ticks, score, army }: a finished match's manifest carries it, a
+     * running match gives it from /series): every sample this one's step wants, and the last tick's.
+     */
+    fill(dto) {
+      const n = dto?.ticks?.length ?? 0;
+      for (let i = 0; i < n; i++) {
+        const t = dto.ticks[i], bucket = Math.floor(t / step);
+        if (samples.has(bucket) && i < n - 1) continue;
+        const score = dto.score[i] || [], army = dto.army[i] || [];
+        for (let slot = 0; slot < score.length; slot++) slots.add(slot);
+        samples.set(bucket, { tick: t, score, army });
+      }
+      if (n) { sorted = null; this.version++; }
     },
     /** The samples, oldest first. */
     list() { return (sorted ??= [...samples.values()].sort((a, b) => a.tick - b.tick)); },

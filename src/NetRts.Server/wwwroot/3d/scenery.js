@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm, hash2, rng, smoothstep } from './noise.js';
 import { bakeShade } from './shade.js';
+import { UNDER_FOG } from './surface.js';
 
 /** A primitive in one color, placed: the pieces a plant's model is merged from. */
 function part(geo, hex, { at = [0, 0, 0], scale = [1, 1, 1], turn = 0 } = {}) {
@@ -77,13 +78,14 @@ const SWAY = { fir: 0.03, pine: 0.03, aspen: 0.05, juniper: 0.015, snag: 0.008, 
 
 function plantMaterial(uniforms, sway) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true });
-  if (!sway) return mat;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: uniforms.uTime });
+    Object.assign(sh.uniforms, { uTime: uniforms.uTime, uMapSize: uniforms.uMapSize, uVis: uniforms.uVis, uVisOn: uniforms.uVisOn });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec2 uMapSize; uniform sampler2D uVis; uniform float uVisOn;' + UNDER_FOG)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        {
+        // The stones and brush on the field dim under the fog of war with the ground they stand on.
+        vColor.rgb = underFog(vColor.rgb, (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);
+        if (${sway ? 'true' : 'false'}) {
           // The wind blows one way across the valley, in gusts that pass from plant to plant. The lean is
           // worked out in the plant's own turned and scaled space so that it comes out the same in the world's.
           vec4 root = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);

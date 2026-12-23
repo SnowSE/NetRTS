@@ -47,6 +47,7 @@ const SLOW = 47, EASY = 57;    // frames a second: under SLOW costs a rung; EASY
 const GAIN = 1.06;             // a step down that doesn't make frames at least this much faster is undone
 const FLOOR_FOR = 60;          // seconds an undone step down stays the bottom
 const FAILED_RAISE = 6;        // seconds: slow again this soon after a step up means it didn't hold
+const HELD = 0.93;             // a step up that leaves the frame rate under EASY and under this share of what it was is undone
 
 export class FramePace {
   /** start: the rung Auto begins on, a guess at the computer before a frame is drawn. */
@@ -70,6 +71,7 @@ export class FramePace {
     this.frames = 0;
     this.easy = 0;
     this.tried = null;         // the frame rate just before a step down, until the step is judged
+    this.raised = null;        // the frame rate just before a step up, until the step is judged
     this.bottom = 0;
     this.bottomFor = 0;
     this.sinceRaise = Infinity;
@@ -100,6 +102,21 @@ export class FramePace {
       this.tried = null;
       if (!helped) { this.bottom = ++this.rung; this.bottomFor = FLOOR_FOR; this.moved(); return; }
     }
+    // A step up that took the picture from smooth to nearly smooth is undone: on a 60 Hz screen 50 frames
+    // a second is neither slow enough to step down nor easy, and the view used to sit there dropping one
+    // frame in six (Auto climbed from Medium at 59 to High at 50 and stayed).
+    if (this.raised != null) {
+      const held = fps >= EASY || fps >= this.raised * HELD;
+      this.raised = null;
+      if (!held && this.rung > this.bottom) {
+        this.rung--;
+        this.wait = this.backoff;
+        this.backoff = Math.min(this.backoff * 2, 300);
+        this.easy = 0;
+        this.moved();
+        return;
+      }
+    }
     if (fps < SLOW && this.rung > this.bottom) {
       if (this.sinceRaise < FAILED_RAISE) { this.wait = this.backoff; this.backoff = Math.min(this.backoff * 2, 300); }
       this.tried = fps;
@@ -110,6 +127,7 @@ export class FramePace {
       this.rung++;
       this.easy = 0;
       this.sinceRaise = 0;
+      this.raised = fps;
       this.moved();
     } else if (fps < EASY) this.easy = 0;
   }

@@ -49,7 +49,7 @@ const GROUPS = [
     title: 'After a match',
     keys: [
       'GET /api/v1/matches/{matchId}/result', 'GET /api/v1/matches/{matchId}/replay', 'GET /api/v1/matches/{matchId}/frames',
-      'GET /api/v1/matches/{matchId}/frames/{index}', 'GET /api/v1/matches/{matchId}/standings',
+      'GET /api/v1/matches/{matchId}/frames/{index}', 'GET /api/v1/matches/{matchId}/series', 'GET /api/v1/matches/{matchId}/standings',
     ],
   },
   {

@@ -112,6 +112,7 @@ away, practice and preseason games in an hourly roundup. To practise privately, 
 | `POST /api/v1/matches/{id}/step` | Run one tick of a paused match. |
 | `GET /api/v1/matches/{id}/result` | Winner, end reason, score breakdown and stats, including each player's detailed `stats` (`409` until it ends). |
 | `GET /api/v1/matches/{id}/replay` | Seed + every executed command — enough to re-simulate the match exactly. |
+| `GET /api/v1/matches/{id}/series` | A running match's score and army so far: `step` (ticks between samples), `ticks`, and per sample `score` and `army` by slot (army is every unit that isn't a worker). What the match page's graphs draw for someone who joins part-way. A finished match has the same thing as `series` in `/frames`. 404 once the match is over. |
 | `GET /api/v1/matches/{id}/frames` | A finished match, tick by tick, as spectators saw it: the map, the whole play-by-play (`events`), and `chunkCount` chunks of `chunkTicks` (100) ticks. This is what the website's replay viewer plays. |
 | `GET /api/v1/matches/{id}/frames/{n}` | Chunk `n`: one spectator state per line (newline-delimited JSON) for ticks `n × chunkTicks` onward. Sent Brotli-compressed when your client accepts `br`. |
 | `GET /api/v1/bots` | House bots: `rusher`, `economist`, `balanced`, `sitter`, `poky`, `formics` (the hardest). |
