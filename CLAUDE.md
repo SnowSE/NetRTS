@@ -83,6 +83,8 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | Page lifetime (timers, listeners, late replies; `every` for a poll, which rests while the tab is hidden) | `util.js` `mountScope` | |
 | The site's file addresses and how long a browser keeps them (`/v/{version}/`) | `VersionedAssets.cs` | `index.html` names its files plainly; the server puts them under the version |
 | What a module imports, so its files are fetched side by side (`modulepreload`) | `ModuleGraph.cs` reads it from the files; `VersionedAssets` puts it in the page | `wwwroot/preload.js` `preloadModules`, called just before an `import()` of a deep page (`app.js`, `3d/mount.js`); `ModuleGraphTests` |
+| A match's score and army over time (every 5 ticks, in the replay manifest and at `/series` while it runs) | `Matches/ReplayFrames.cs` `ReplayFrameRecorder.Series` | `wwwroot/matchseries.js` `fill`; `matchstory.js` asks for it; old matches fall back to reading ahead |
+| What fog of war does to a color | `wwwroot/3d/surface.js` `UNDER_FOG` | the ground, `3d/grass.js`, `3d/scenery.js` |
 | A finished match's recorded frames (fetched and cut into lines in a worker, parsed one at a time) | `wwwroot/framechunks.js` `loadFrames` | the replay (`spectate.js`) and its graphs (`matchseries.js`) |
 | Bottom sheets and toast on a phone | `wwwroot/sheets.js` `createSheets` (styles in `styles.css`, colors from `--sh-*`) | the Pick-up Game, Block Bot's phone editor |
 | Browser storage | `wwwroot/storage.js` (API keys in sessionStorage unless the player opts in) | |

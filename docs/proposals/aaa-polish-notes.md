@@ -1,7 +1,8 @@
 # AAA polish: where it stands
 
 Work on the "what keeps this from looking and acting like a AAA game" list was paused on 2026-12-12
-part-way through. This is what shipped, what is in the tree but unfinished, and what was never started.
+part-way through and picked up again on 2026-12-22 (branch `aaa-polish-2`). This is what shipped, what
+the second pass measured and finished, and what is still open.
 
 ## Shipped and checked in a browser
 
@@ -21,46 +22,82 @@ part-way through. This is what shipped, what is in the tree but unfinished, and 
 - **Lighting, as far as it got**: a pool of small lights for fires and blasts (`3d/lights.js`), dusk and
   night moods, one-pass anti-aliasing on the Low rungs, shadows refreshed less often on Low.
 
-## In the tree but unfinished or unmeasured
+## Second pass (2026-12-22, branch `aaa-polish-2`)
 
-Every frame-time number taken during this work came from a machine at load 20+ (six browsers at once).
-None of them should be trusted; measure again on a quiet machine before tuning anything.
+### Measured on a quiet machine
 
-- **Lighting track was stopped mid-way.** It had not reported. Not done: the ambient occlusion rework
-  (it was about to rewrite `3d/post.js`: one small blur, tone mapping folded into the grade pass), cascaded
-  or cached-static shadows, and any measurement of what the light pool, the night mood or the Low
-  anti-aliasing cost. Nobody has reviewed the dusk and night moods beyond one screenshot each; the lake
-  has not been looked at after dark.
-- **Crowd path cost.** On the loaded machine at 2,950 units: a frame's CPU about 9 ms with it, 17 ms
-  without, and about 4 ms more per tick for the upload. Rings and icons of far units are still placed on
-  the CPU each frame; moving them to the same shader path is the next step if the loop still shows.
-  Far units throw no sparks or arrows and make no sword sounds.
-- **Formation cost.** About 1 ms a tick at 750 units in node under load; the tick-path measurement saw
-  3.2 ms in the browser, the largest part of `setState`. Units with no company now skip the later passes;
-  whether that helped could not be told from the noise.
-- **Effects cost** was never measured on the GPU. In one capture all debris vanished mid-collapse; it
-  did not recur in three runs and no cause was found.
-- **`applyDetail`** (`3d/view.js`) showed 11.4 ms inside the render loop in one live run with quality on
-  Auto: check the pace governor isn't re-running it.
-- **First build of a match in 3D**: `Terrain` takes about 2.7 s of main thread (grass 1.2, ground 1.0)
-  and `View3D` 1.4 s. That, and 490 KB of script, is what a first visit waits for now.
-- **CSS2D labels** repaint the document every frame units move (about 1.5 ms).
-- **Graphs for a late joiner** of a live match start when they joined; a replay's graph fills in by
-  reading ahead (about 26 s for a 16-player replay on the loaded machine). A per-tick score series in
-  the replay manifest would fix both (a server change, not made).
-- **Phones**: 3D on a phone was only checked with a faked GPU name in a phone-sized window.
-- Team spawn and death rings bloom into bright discs on High. No collapse sound. Stones and brush on
-  the field are not dimmed by fog of war. On the 64x64 map the Snow "S" is part-buried for a stretch.
+Radeon 780M, headless Chrome on Vulkan, a 2544x1584 canvas, a 16-player replay with 450 to 600 units.
+GPU time per pass comes from timer queries around each composer pass; frame rates read with vsync off
+were bimodal and are not used.
 
-## Not started
+| | Low | Medium | High |
+|---|---|---|---|
+| GPU ms a frame, before | 8.2 | 16 to 17 | 19 |
+| GPU ms a frame, after | 8.2 | 12 to 13 | 15 to 17 |
+| Holds 60 with vsync | yes (about 100 fps uncapped) | yes (it was 53 to 58 fps) | no, about 50 to 53 fps |
 
-- Animation from rigged models (needs authored art; the joints above are procedural).
-- Delta frames and a worker for the live stream: measured and judged not worth it (parsing a live frame
-  is 0.4 ms; everything after it walks the whole state).
-- A bundler: judged not needed after `modulepreload`.
-- Listening to the audio.
+- Passes at Medium, before: scene 7.3 to 7.6, bloom 3.2 to 3.6, grade and tone map 1.4 to 1.6, SMAA 4.0 to
+  4.5. Bloom now works at half size (2.0) and Medium uses the one-pass smoothing (1.2) in place of SMAA.
+  Ambient occlusion adds about 2 ms to the scene pass on High. Night on High: 13.1 ms.
+- Inside the scene pass at Medium (7.8 ms): grass 1.3, scenery 0.8, shadows 0.7 to 1.0 for the redraw
+  and 0.7 for reading them, units and buildings 1.6, the ground itself about 4. The soft shadow filter
+  costs 0.25 ms over the plain one and stays.
+- Script: about 40% of a frame's time at 60 fps before, 36% after. `setState` 5 to 6 ms a tick, of which
+  `formation.place` 1.6 to 2.1 and the crowd's upload 0.9 to 1.2. The costliest script on the page was the
+  minimap reading its own size every frame (64 ms a second); it now waits for a resize.
+- The crowd path made no difference to frame time at 500 units: the frame is bound by the GPU. Its value
+  is at thousands of units, which this pass did not measure again.
+- Effects (about 180 particles in a fight) and the light pool (lit or unlit) could not be told apart from
+  the 2 ms that two runs of the same scene differ by.
+
+### Finished
+
+- **Lighting**: the ambient occlusion rework, tone mapping in the grade pass and the one-pass smoothing
+  were already in `3d/post.js`. Dusk and night were reviewed on screen: the lake no longer glares after
+  dark (`water` in `MOODS`), dusk is a little dimmer, and after dark every building's window shows (the
+  pool lights six; the rest spill a warm patch on the ground, `3d/lights.js`).
+- **Auto quality** sat on High at 50 fps. It now steps back when a step up costs frames (`HELD` in
+  `3d/pace.js`) and holds Medium at 60. `applyDetail` was not re-running: it is called once per move of
+  the governor.
+- **Score and army series from the server**: `series` in the replay manifest and
+  `GET /api/v1/matches/{id}/series` for a running match (`ReplayFrameRecorder`, every 5 ticks). Graphs
+  and the end screen no longer read ahead; a late joiner gets the graph from tick 0. Matches recorded
+  before this fall back to reading ahead.
+- **Far units' rings and icons** are on the crowd's shader path: the unit loop went from 17 to 7 ms a
+  second.
+- **First build**: a match page is ready about 1.6 s after navigation on the quiet machine (the 2.7 s
+  and 1.4 s figures were taken under load). `Terrain` is 0.9 s of that (ground 0.38, grass 0.32, scenery
+  0.18), `View3D` 0.08 s, the first warm-up render 0.28 s. Labels are drawn from a group of their own
+  (10 to 13 ms a second down to 7).
+- **Defects**: debris, smoke, ruins and scorch marks were wiped whenever a live tick arrived late (any
+  skipped tick counted as a seek); only a real seek clears them now. A collapse has a sound. Stones,
+  brush, trees and grass dim under fog of war. The Snow "S" sat half on a steep bank and under the hill's
+  coarse mesh; it is farther up and lies on the mesh. Low and Medium surfaces were looked at beside High:
+  the same painting with less grass, nothing wrong found. Spawn and death rings on High now show a faint
+  haze, not a disc; left as they are.
+
+### Still open
+
+- **Cascaded or cached-static shadows: not built.** Redrawing the shadow map costs about 1 ms of GPU, and
+  the map is already fitted to the shot each frame, so a cached copy of the still casters would be thrown
+  away whenever the camera moves. Cascades would add passes to a frame that is bound by the GPU.
+- **Near units on the GPU: not built.** With far units' marks moved, the unit loop is 7 ms a second.
+- **High does not hold 60** on this integrated GPU at 2544x1584; Auto settles on Medium there.
+- **First build** is still 0.9 s of noise evaluation on the main thread. Moving `Terrain` into a worker
+  is the remaining step.
+- **Dusk**: the rim light on the valley wall is a strong orange. Left alone; a matter of taste.
+- The collapse sound was written without being heard. Far units still throw no sparks or arrows and make
+  no sword sounds.
+- Not possible unattended: listening to the audio, a real phone (3D on a phone has only been checked with
+  a faked GPU name), animation from rigged models.
+
+## Judged not worth doing
+
+- Delta frames and a worker for the live stream (parsing a live frame is 0.4 ms).
+- A bundler, after `modulepreload`.
 
 ## Tools
 
 The capture and measurement scripts lived in a scratch directory and are gone after a reboot. The
-recipe for a real-GPU headless Chrome is in the project memory ("3D perf profiling").
+recipe for a real-GPU headless Chrome is in the project memory ("3D perf profiling"). Timer queries
+(`EXT_disjoint_timer_query_webgl2`, `TIME_ELAPSED` around each composer pass) are the numbers to trust.
