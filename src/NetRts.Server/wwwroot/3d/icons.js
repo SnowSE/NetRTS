@@ -4,6 +4,7 @@
 // back and are gone up close, where the models speak for themselves.
 import * as THREE from 'three';
 import { smoothstep } from './noise.js';
+import { CROWD_DECL, CROWD_PATH } from './material.js';
 
 /** Icon shape by unit type, matching the 2D map's key. */
 const SHAPE = { Worker: 0, Soldier: 1, Archer: 2, Scout: 3 };
@@ -11,6 +12,26 @@ export const iconShape = (type) => SHAPE[type] ?? 4;
 
 /** Camera distances (world units) over which the icons fade in. */
 const FADE_FROM = 26, FADE_TO = 44;
+
+const FRAGMENT = `
+        uniform float uOpacity;
+        varying vec2 vP; varying vec4 vCol;
+        float shape(vec2 p, float k) {
+          if (k < 0.5) return length(p) - 0.78;                                  // worker: circle
+          if (k < 1.5) return max(abs(p.x), abs(p.y)) - 0.7;                     // soldier: square
+          if (k < 2.5) return max(abs(p.x) * 0.866 + (p.y + 0.18) * 0.5, -(p.y + 0.18)) - 0.48;  // archer: triangle
+          if (k < 3.5) return abs(p.x) + abs(p.y) - 0.88;                        // scout: diamond
+          vec2 q = abs(p); return max(q.x * 0.866 + q.y * 0.5, q.y) - 0.74;      // siege: hexagon
+        }
+        void main() {
+          float d = shape(vP, vCol.a);
+          float w = fwidth(d);
+          float fill = 1.0 - smoothstep(-0.2 - w, -0.2 + w, d);
+          float edge = 1.0 - smoothstep(-w, w, d);
+          if (edge <= 0.0) discard;
+          vec3 c = mix(vec3(0.06, 0.07, 0.09), vCol.rgb, fill);
+          gl_FragColor = vec4(c, edge * uOpacity);
+        }`;
 
 export class UnitIcons {
   constructor(scene, cap = 2048) {
@@ -44,25 +65,7 @@ export class UnitIcons {
           c.xy += position.xy * uSize * vec2(1.0 / uAspect, 1.0) * c.w;
           gl_Position = c;
         }`,
-      fragmentShader: `
-        uniform float uOpacity;
-        varying vec2 vP; varying vec4 vCol;
-        float shape(vec2 p, float k) {
-          if (k < 0.5) return length(p) - 0.78;                                  // worker: circle
-          if (k < 1.5) return max(abs(p.x), abs(p.y)) - 0.7;                     // soldier: square
-          if (k < 2.5) return max(abs(p.x) * 0.866 + (p.y + 0.18) * 0.5, -(p.y + 0.18)) - 0.48;  // archer: triangle
-          if (k < 3.5) return abs(p.x) + abs(p.y) - 0.88;                        // scout: diamond
-          vec2 q = abs(p); return max(q.x * 0.866 + q.y * 0.5, q.y) - 0.74;      // siege: hexagon
-        }
-        void main() {
-          float d = shape(vP, vCol.a);
-          float w = fwidth(d);
-          float fill = 1.0 - smoothstep(-0.2 - w, -0.2 + w, d);
-          float edge = 1.0 - smoothstep(-w, w, d);
-          if (edge <= 0.0) discard;
-          vec3 c = mix(vec3(0.06, 0.07, 0.09), vCol.rgb, fill);
-          gl_FragColor = vec4(c, edge * uOpacity);
-        }`,
+      fragmentShader: FRAGMENT,
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -97,6 +100,32 @@ export class UnitIcons {
     this.mesh.geometry.instanceCount = this.n;
     this.pos.needsUpdate = true;
     this.col.needsUpdate = true;
+  }
+
+  /**
+   * The same icon over a unit the crowd draws (crowd.js), carried along the unit's path by the graphics
+   * card. One per unit model: its shape and the model's height. `uniforms` are the crowd's.
+   */
+  crowdMaterial(uniforms, shape, height) {
+    const { uSize, uAspect, uOpacity } = this.material.uniforms;
+    return new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uSize, uAspect, uOpacity, uKind: { value: new THREE.Vector2(shape, height) } },
+      vertexShader: `
+        ${CROWD_DECL}
+        uniform float uSize; uniform float uAspect; uniform vec2 uKind;
+        varying vec2 vP; varying vec4 vCol;
+        void main() {
+          ${CROWD_PATH}
+          vP = position.xy; vCol = vec4(cTeam.rgb, uKind.x);
+          vec4 c = projectionMatrix * viewMatrix * vec4(cAt.x, cGround + uKind.y * cSize + 0.3, cAt.y, 1.0);
+          c.xy += position.xy * uSize * vec2(1.0 / uAspect, 1.0) * c.w * step(0.0001, cSize);
+          gl_Position = c;
+        }`,
+      fragmentShader: FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
   }
 
   dispose() { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.material.dispose(); }

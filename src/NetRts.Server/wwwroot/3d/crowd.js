@@ -3,17 +3,20 @@
 // screen and nobody can see a wrist turn, so those are handed to the graphics card instead: once a tick
 // each one's recent path goes up, and the vertex shader walks it along that path, faces it the way it is
 // going, stands it on the ground and swings its legs (the crowd half of material.js). The path is the same
-// curve unitframe.js draws, so a unit doesn't jump when the camera comes close and it changes hands.
+// curve unitframe.js draws, so a unit doesn't jump when the camera comes close and it changes hands. Its
+// team ring and its icon ride the same values (their looks are unitmarks.js's and icons.js's).
 import * as THREE from 'three';
 import { entityMaterial, entityDepthMaterial, CROWD_POINTS } from './material.js';
 import { teamOf } from './team.js';
 import { winnerSlot } from './celebrate.js';
+import { iconShape } from './icons.js';
 
 const NEAR = 38, FAR = 44;   // world units from the camera: handed over beyond FAR, taken back inside NEAR
 const MOVED = 8;             // the camera has moved this far since the crowd was chosen: choose again
 const SLICE_MS = 4;          // building the ground heights: this much a frame until it's done
 const GRID = 2;              // ground heights to the tile: the open ground rolls gently, and nothing stands on a cliff
 const NEVER = 1e9;
+const VALUES = ['cPathA', 'cPathB', 'cPathC', 'cTeam', 'cMisc', 'cAct'];   // a unit's values (cAct is one number, the rest four)
 
 export class Crowd {
   constructor(view) {
@@ -58,21 +61,37 @@ export class Crowd {
 
   /** Room for cap units in a layer. Its geometry is the model's own vertices with the crowd's per-unit values. */
   alloc(l, cap) {
-    if (l.mesh) { this.view.scene.remove(l.mesh); l.mesh.geometry.dispose(); }
-    const geo = new THREE.InstancedBufferGeometry();
-    geo.setIndex(l.def.geo.index);
-    for (const k of ['position', 'normal', 'color', 'team', 'glow', 'limb']) geo.setAttribute(k, l.def.geo.getAttribute(k));
+    const view = this.view;
+    this.drop(l);
     l.cap = cap;
-    for (const [k, size] of [['cPathA', 4], ['cPathB', 4], ['cPathC', 4], ['cTeam', 4], ['cMisc', 4], ['cAct', 1]]) {
+    for (const k of VALUES) {
+      const size = k === 'cAct' ? 1 : 4;
       l[k] = new THREE.InstancedBufferAttribute(new Float32Array(cap * size), size).setUsage(THREE.DynamicDrawUsage);
-      geo.setAttribute(k, l[k]);
     }
-    l.mesh = new THREE.Mesh(geo, this.mat);
+    /** A mesh of `from`'s vertices, one for each unit in the layer. */
+    const each = (from, keys, mat, order) => {
+      const geo = new THREE.InstancedBufferGeometry();
+      geo.setIndex(from.index);
+      for (const k of keys) geo.setAttribute(k, from.getAttribute(k));
+      for (const k of VALUES) geo.setAttribute(k, l[k]);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = order;
+      view.scene.add(mesh);
+      return mesh;
+    };
+    l.mesh = each(l.def.geo, ['position', 'normal', 'color', 'team', 'glow', 'limb'], this.mat, 0);
+    l.ring = each(view.rings.geo, ['position'], this.ringMat ??= view.rings.crowdMaterial(this.shared), view.rings.mesh.renderOrder);
+    l.iconMat ??= view.icons.crowdMaterial(this.shared, iconShape(l.type), l.def.height);
+    l.icon = each(view.icons.mesh.geometry, ['position'], l.iconMat, view.icons.mesh.renderOrder);
     l.mesh.customDepthMaterial = this.depthMat;
     l.mesh.castShadow = true;
-    l.mesh.frustumCulled = false;
     l.mesh.userData.moving = true;   // its shadow changes every frame (atmosphere.js caches the ones that don't)
-    this.view.scene.add(l.mesh);
+  }
+
+  /** Take a layer's meshes out of the scene. */
+  drop(l) {
+    for (const k of ['mesh', 'ring', 'icon']) if (l[k]) { this.view.scene.remove(l[k]); l[k].geometry.dispose(); l[k] = null; }
   }
 
   /** A tick arrived (or the view jumped to one): note when, and choose and upload the crowd. */
@@ -103,23 +122,23 @@ export class Crowd {
         ids.add(a.id);
         if (view.vision != null && u.owner !== view.vision && !view.visibleTo(u.x, u.y)) continue;   // unseen: nobody draws it
         const def = view.unitDef(u), l = this.layer(def);
+        l.type ??= u.type;
         if (l.n >= l.cap) { const keep = l.n; this.grow(l, Math.max(64, l.cap * 2)); l.n = keep; }
         this.put(l, l.n++, a, def, base);
       }
     }
     for (const l of this.layers.values()) {
       if (!l.mesh) continue;
-      l.mesh.geometry.instanceCount = l.n;
-      l.mesh.visible = l.n > 0;
-      for (const k of ['cPathA', 'cPathB', 'cPathC', 'cTeam', 'cMisc', 'cAct']) { l[k].clearUpdateRanges(); l[k].addUpdateRange(0, l.n * l[k].itemSize); l[k].needsUpdate = true; }
+      for (const k of ['mesh', 'ring', 'icon']) { l[k].geometry.instanceCount = l.n; l[k].visible = l.n > 0; }
+      for (const k of VALUES) { l[k].clearUpdateRanges(); l[k].addUpdateRange(0, l.n * l[k].itemSize); l[k].needsUpdate = true; }
     }
   }
 
   /** A bigger layer, keeping what this fill has put in it so far. */
   grow(l, cap) {
-    const old = l.mesh ? ['cPathA', 'cPathB', 'cPathC', 'cTeam', 'cMisc', 'cAct'].map((k) => l[k].array) : null;
+    const old = l.mesh ? VALUES.map((k) => l[k].array) : null;
     this.alloc(l, cap);
-    if (old) ['cPathA', 'cPathB', 'cPathC', 'cTeam', 'cMisc', 'cAct'].forEach((k, i) => l[k].array.set(old[i]));
+    if (old) VALUES.forEach((k, i) => l[k].array.set(old[i]));
   }
 
   /** One unit's values: its last few places (oldest first), color, facing at rest, stride, size, and when it is born and falls. */
@@ -166,6 +185,7 @@ export class Crowd {
     this.shared.uCrowdNow.value = now - view.lag - (this.base ?? now);
     this.shared.uCrowdClock.value = (now / 1000) % 1000;
     this.shared.uCrowdFar.value = view.unitScale * view.farScale;
+    for (const l of this.layers.values()) if (l.icon) l.icon.visible = l.n > 0 && view.icons.on;   // icons are for the long view
   }
 
   /** A new map: nothing carries over. */
@@ -175,8 +195,10 @@ export class Crowd {
     this.heights = null;
     this.ground?.dispose();
     this.shared.uCrowdGround.value = this.ground = null;
-    for (const l of this.layers.values()) if (l.mesh) { this.view.scene.remove(l.mesh); l.mesh.geometry.dispose(); }
+    for (const l of this.layers.values()) { this.drop(l); l.iconMat?.dispose(); }
     this.layers.clear();
+    this.ringMat?.dispose();
+    this.ringMat = null;
   }
 
   dispose() {

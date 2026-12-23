@@ -148,20 +148,14 @@ export function updateUnits(view, now, dt) {
 
   for (const a of view.units.values()) {
     const u = a.u;
+    // Far from the camera: the crowd draws its body, its ring and its icon (crowd.js); nothing to do here.
+    if (crowd.has(a.id)) continue;
     if (rt < a.bornT) continue;   // trained, but the picture hasn't got there yet
     if (view.vision != null && u.owner !== view.vision && !view.visibleTo(u.x, u.y)) continue;
     const p = a.pos;
     // Out of the picture, and too far out for its shadow or its arrows to reach in: nothing to pose or draw.
     const ground = T.groundAt(p.x, p.z);
     if (!inShot.intersectsSphere(near.set(v.set(p.x, ground + 0.3, p.z), u.activity === 'Attacking' ? REACH_FIGHTING : REACH))) { a.unseen = true; continue; }
-    if (crowd.has(a.id)) {
-      // Far from the camera: the crowd draws its body (crowd.js). Its ring and its icon are still placed here.
-      const def = view.unitDef(u), team = teamOf(u.owner), s = (def.scale || 1) * view.unitScale * view.farScale;
-      m.compose(v.set(p.x, ground + 0.02, p.z), q.identity(), sc.set(s, 1, s));
-      view.rings.add(m, ringCol.copy(team));
-      view.icons.push(p.x, ground + def.height * s + 0.3, p.z, team, iconShape(u.type));
-      continue;
-    }
     const speed = Math.sqrt(p.vx * p.vx + p.vz * p.vz) * 1000 * view.timeScale;   // tiles per second, as seen on screen
     const moving = speed > 0.35;
     const working = !moving && (u.activity === 'Gathering' || u.activity === 'Building');

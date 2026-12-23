@@ -127,14 +127,17 @@ export const CROWD_POINTS = 6;
  * odometer, size and the times it is born and falls (cMisc), and what it is doing (cAct: 1 fighting,
  * 2 carrying, 3 an archer fighting).
  */
-const CROWD_DECL = `
+export const CROWD_DECL = `
         attribute vec4 cPathA; attribute vec4 cPathB; attribute vec4 cPathC; attribute vec4 cTeam; attribute vec4 cMisc; attribute float cAct;
         uniform float uCrowdT[${CROWD_POINTS}]; uniform float uCrowdNow; uniform float uCrowdClock; uniform float uCrowdFar;
         uniform sampler2D uCrowdGround; uniform vec4 uCrowdGrid;
         vec2 crowdPt(int i) { return i < 2 ? (i == 0 ? cPathA.xy : cPathA.zw) : i < 4 ? (i == 2 ? cPathB.xy : cPathB.zw) : (i == 4 ? cPathC.xy : cPathC.zw); }`;
 
-/** Where the unit is now and how fast: the curve unitframe.js draws (unitPos), and the tiles walked along it. */
-const CROWD_PATH = `
+/**
+ * Where the unit is now and how fast: the curve unitframe.js draws (unitPos), and the tiles walked along it.
+ * The unit's ring and icon (unitmarks.js, icons.js) walk the same path with this.
+ */
+export const CROWD_PATH = `
         vec2 cAt = crowdPt(${CROWD_POINTS - 1}), cVel = vec2(0.0);
         float cOdo = 0.0;
         bool cFound = uCrowdNow <= uCrowdT[0];
@@ -160,6 +163,9 @@ const CROWD_PATH = `
         // Striding when it moves (shorter under a load), blows or a drawn bow when it fights; the limbs
         // themselves are posed below like any unit's.
         float cSpeed = length(cVel), cGo = smoothstep(0.00015, 0.0006, cSpeed);
+        // The ground under it, and its size: nothing before it is trained or after it has fallen.
+        float cGround = texture2D(uCrowdGround, cAt * uCrowdGrid.xy + uCrowdGrid.zw).r;
+        float cSize = cMisc.y * uCrowdFar * step(cMisc.z, uCrowdNow) * step(uCrowdNow, cMisc.w);
         float cFight = (1.0 - cGo) * step(0.5, cAct) * (1.0 - step(1.5, cAct) + step(2.5, cAct));
         vec4 iTeam = vec4(cTeam.rgb, 0.0);
         vec3 iCut = vec3(99.0, 0.0, 0.0);
@@ -173,9 +179,8 @@ const CROWD_PATH = `
 /** Stand the posed model where the unit is: facing its way, at its size, on the ground, with a step's bounce. */
 const CROWD_PLACE = `
         vec2 cFace = normalize(mix(vec2(sin(cTeam.a), cos(cTeam.a)), cVel / max(cSpeed, 1e-6), cGo));
-        float cSize = cMisc.y * uCrowdFar * step(cMisc.z, uCrowdNow) * step(uCrowdNow, cMisc.w);
         transformed = vec3(transformed.x * cFace.y + transformed.z * cFace.x, transformed.y, transformed.z * cFace.y - transformed.x * cFace.x) * cSize;
-        transformed += vec3(cAt.x, texture2D(uCrowdGround, cAt * uCrowdGrid.xy + uCrowdGrid.zw).r + abs(sin(iWalk.x)) * 0.04 * cGo * cSize, cAt.y);`;
+        transformed += vec3(cAt.x, cGround + abs(sin(iWalk.x)) * 0.04 * cGo * cSize, cAt.y);`;
 
 export function entityMaterial({ rim = false, crowd = null } = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.72, metalness: 0.04 });

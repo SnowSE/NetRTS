@@ -2,6 +2,7 @@
 // unit (and under a shell's target), and the health bar over whatever is hurt. One instance each, filled
 // afresh every frame, and both grow with the armies: a big brawl passes a thousand units.
 import * as THREE from 'three';
+import { CROWD_DECL, CROWD_PATH } from './material.js';
 
 const START = 1024;
 
@@ -55,6 +56,37 @@ export class TeamRings {
     this.mesh.count = this.n;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  /**
+   * The same ring under a unit the crowd draws (crowd.js): the graphics card walks it along the unit's
+   * path, so nothing is placed here for it. `uniforms` are the crowd's.
+   */
+  crowdMaterial(uniforms) {
+    return new THREE.ShaderMaterial({
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...uniforms },
+      vertexShader: `
+        #include <common>
+        #include <fog_pars_vertex>
+        ${CROWD_DECL}
+        varying vec3 vCol;
+        void main() {
+          ${CROWD_PATH}
+          vCol = cTeam.rgb;
+          vec4 mvPosition = viewMatrix * vec4(cAt.x + position.x * cSize, cGround + 0.02, cAt.y + position.z * cSize, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `
+        #include <common>
+        #include <fog_pars_fragment>
+        varying vec3 vCol;
+        void main() {
+          gl_FragColor = vec4(vCol, ${this.mat.opacity.toFixed(2)});
+          #include <fog_fragment>
+        }`,
+      fog: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, toneMapped: false,
+    });
   }
 
   dispose() {
