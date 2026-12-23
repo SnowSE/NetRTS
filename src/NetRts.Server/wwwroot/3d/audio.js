@@ -463,7 +463,7 @@ function noiseBuffer(ctx) {
 // ---------------------------------------------------------------- sound effects
 
 /** The shortest gap between two of the same effect, in seconds: a big fight shouldn't be a roar. */
-const SFX_GAP = { sword: 0.05, arrow: 0.045, arrowHit: 0.05, mine: 0.07, hammer: 0.08, chip: 0.06, death: 0.06, spawn: 0.08, tower: 0.08, blast: 0.07, explosion: 0.15, explosionBig: 0.2, complete: 0.3, siege: 0.1, cannon: 0.1, shellHit: 0.08 };
+const SFX_GAP = { sword: 0.05, arrow: 0.045, arrowHit: 0.05, mine: 0.07, hammer: 0.08, chip: 0.06, death: 0.06, spawn: 0.08, tower: 0.08, blast: 0.07, explosion: 0.15, explosionBig: 0.2, collapse: 0.4, complete: 0.3, siege: 0.1, cannon: 0.1, shellHit: 0.08 };
 
 class ChipSfx {
   constructor(ctx, out) {
@@ -516,6 +516,17 @@ class ChipSfx {
         this.tone(out, t, this.square, 110, 30, len * 0.5, 0.35);
         this.tone(out, t + 0.06, this.square, 80, 25, len * 0.6, 0.25);
         return len;
+      }
+      case 'collapse': {
+        // A building coming down: a long rumble that sinks, and masonry breaking through it, fewer and
+        // duller as it settles. (Written without being heard: see docs/proposals/aaa-polish-notes.md.)
+        this.hiss(out, t + 0.1, 1.7, 700, 0.55, 'lowpass', 70);
+        this.tone(out, t + 0.1, this.square, v(60), 24, 1.1, 0.22);
+        for (let i = 0; i < 6; i++) {
+          const at = t + 0.15 + i * 0.2 * v(1), len = 0.09 + 0.03 * i;
+          this.hiss(out, at, len, v(1500) - i * 150, 0.34 - i * 0.04, 'bandpass', 400);
+        }
+        return 1.9;
       }
       case 'siege':
         // A trebuchet lets go: the arm's wooden thunk against its stop, and the whoosh of the sling.

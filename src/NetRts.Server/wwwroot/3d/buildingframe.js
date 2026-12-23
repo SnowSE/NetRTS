@@ -215,6 +215,7 @@ export function updateRuins(view, now, dt) {
         r.stage = 2;
         const big = b.type === 'CommandCenter' || b.completed;
         fx.explosion(r.p, rgb, big);
+        if (b.completed) fx.collapse(r.p);
         view.hotspots.push({ x: r.p.x, z: r.p.z, t: now, size: big ? 12 : 6 });
         if (b.type === 'CommandCenter') view.onDrama?.('hq', r.p);
       }

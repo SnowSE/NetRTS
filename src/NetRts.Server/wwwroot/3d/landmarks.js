@@ -32,7 +32,7 @@ const SITES = [
   { key: 'coop', name: 'Ephraim Co-op', place: 'Main Street, Ephraim, and the Relief Society granary', side: 'w', along: 0.64, out: 7.5, r: 4.0, build: coop },
   { key: 'temple', name: 'Manti Temple', place: 'On Temple Hill, Manti', side: 's', along: 0.42, out: 9.5, r: 5.6, lift: 1.3, build: temple },
   { key: 'palisade', name: 'Palisade Reservoir', place: 'Palisade State Park, Sterling', side: 's', along: 0.84, out: 9, r: 5.4, lift: -0.55, build: reservoir },
-  { key: 'snowS', name: 'The Snow “S”', place: 'On the hill east of campus since 1926', side: 'e', along: 0.5, out: 18.5, r: 0, onSlope: true },   // up the hill past the lake and its bank (water.js)
+  { key: 'snowS', name: 'The Snow “S”', place: 'On the hill east of campus since 1926', side: 'e', along: 0.5, out: 24.5, r: 0, onSlope: true },   // up the hill past the lake and its bank (water.js)
 ];
 
 /** The leveled sites for a map: positions, the facing (toward the battlefield) and the ground height. */
@@ -329,13 +329,18 @@ function snowS(terrain, cx, cz) {
   for (let i = 0; i <= 28; i++) { const a = THREE.MathUtils.degToRad(25 + (i / 28) * 245); pts.push([Math.cos(a) * R, R + Math.sin(a) * R]); }
   for (let i = 1; i <= 28; i++) { const a = THREE.MathUtils.degToRad(90 - (i / 28) * 245); pts.push([Math.cos(a) * R, -R + Math.sin(a) * R]); }
   const pos = [];
-  const place = (u, v) => { const x = cx + v * 1.1, z = cz + u; return [x, terrain.heightAt(x, z) + 0.14, z]; };
+  const place = (u, v) => { const x = cx + v * 1.1, z = cz + u; return [x, terrain.meshAt(x, z) + 0.12, z]; };
   for (let i = 0; i < pts.length - 1; i++) {
     const [u0, v0] = pts[i], [u1, v1] = pts[i + 1];
     const du = u1 - u0, dv = v1 - v0, len = Math.hypot(du, dv) || 1;
     const nu = -dv / len * w / 2, nv = du / len * w / 2;
-    const a = place(u0 + nu, v0 + nv), b2 = place(u0 - nu, v0 - nv), c = place(u1 + nu, v1 + nv), d = place(u1 - nu, v1 - nv);
-    pos.push(...a, ...b2, ...c, ...b2, ...d, ...c);
+    // Three strips across the stroke, each corner on the ground as it is drawn (terrain.meshAt): laid on
+    // the finer ground of heightAt, the lower half of the letter lay buried under the hill's coarse mesh.
+    for (let k = 0; k < 3; k++) {
+      const e0 = 1 - (k * 2) / 3, e1 = 1 - ((k + 1) * 2) / 3;
+      const a = place(u0 + nu * e0, v0 + nv * e0), b2 = place(u0 + nu * e1, v0 + nv * e1), c = place(u1 + nu * e0, v1 + nv * e0), d = place(u1 + nu * e1, v1 + nv * e1);
+      pos.push(...a, ...b2, ...c, ...b2, ...d, ...c);
+    }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

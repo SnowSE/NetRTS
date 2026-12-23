@@ -206,6 +206,9 @@ export class Effects {
     }
   }
 
+  /** The sound of a building coming down, once as it starts to fall. */
+  collapse(p) { this.onSound?.('collapse', p); }
+
   /**
    * A building giving way (buildingframe.js brings it down): pieces of it, from a box `width` across and
    * between `low` and `high` above p, tip out and fall, in masonry and the owner's color.

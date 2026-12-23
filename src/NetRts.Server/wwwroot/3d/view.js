@@ -339,10 +339,13 @@ export class View3D {
       // The slowest recent gap, fading: the picture must stay behind even the late ticks.
       this.gapMax = Math.max(Math.min(gap, 1600), (this.gapMax ?? gap) * 0.96);
     } else if (jump) {
-      this.effects.clear();
-      this.ruins.length = 0;
-      this.corpses.length = 0;
-      this.queue.length = 0;
+      // A few ticks missed (a late frame on a live match) is not a seek: smoke, rubble, the fallen and scorched ground stay.
+      if (!prev || s.tick < prev.tick || s.tick > prev.tick + 8) {
+        this.effects.clear();
+        this.ruins.length = 0;
+        this.corpses.length = 0;
+        this.queue.length = 0;
+      }
       this.shells.clear();
     }
     if (this.range && !s.buildings.some((b) => b.id === this.range.id)) this.showRange(null);

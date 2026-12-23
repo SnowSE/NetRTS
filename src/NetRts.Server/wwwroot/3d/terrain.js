@@ -137,6 +137,21 @@ export class Terrain {
     return (h[k] * (1 - tx) + h[k + 1] * tx) * (1 - tz) + (h[k + g.n] * (1 - tx) + h[k + g.n + 1] * tx) * tz;
   }
 
+  /**
+   * The ground as it is drawn at (x, z): on the mesh's own triangles. Out in the hills the mesh is coarse
+   * (a tile and a half between corners) and cuts across what heightAt says, so anything laid flat on the
+   * land there (the Snow "S") stands on this.
+   */
+  meshAt(x, z) {
+    const cell = (at, v) => { let i = 0; while (i < at.length - 2 && at[i + 1] <= v) i++; return i; };
+    const xs = this.xs, zs = this.zs, i = cell(xs, x), j = cell(zs, z);
+    const tx = clamp((x - xs[i]) / (xs[i + 1] - xs[i]), 0, 1), tz = clamp((z - zs[j]) / (zs[j + 1] - zs[j]), 0, 1);
+    const a = this.heightAt(xs[i], zs[j]), b = this.heightAt(xs[i + 1], zs[j]), c = this.heightAt(xs[i], zs[j + 1]), d = this.heightAt(xs[i + 1], zs[j + 1]);
+    // The same diagonal buildGround cuts each square along.
+    if ((i + j) & 1) return tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz);
+    return tz >= tx ? a + (c - a) * tz + (d - c) * tx : a + (b - a) * tx + (d - b) * tz;
+  }
+
   /** Grid coordinates: dense over the map, stretching out into the mountains. */
   static axis(len, res) {
     const out = [];
@@ -153,6 +168,7 @@ export class Terrain {
     const { W, H } = this;
     const res = clamp(Math.floor(560 / (Math.max(W, H) + 6)), 2, 5);
     const xs = Terrain.axis(W, res), zs = Terrain.axis(H, res);
+    this.xs = xs; this.zs = zs;
     const nx = xs.length, nz = zs.length;
     const pos = new Float32Array(nx * nz * 3);
     const cliffs = new Float32Array(nx * nz);
