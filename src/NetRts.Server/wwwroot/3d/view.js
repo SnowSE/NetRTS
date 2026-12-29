@@ -10,7 +10,7 @@ import { Effects } from './effects.js';
 import { CameraRig, ZOOM_KEYS, ZOOM_STEP } from './camera.js';
 import { clamp } from './noise.js';
 import { loadText, saveText } from '../storage.js';
-import { Commentary } from './commentary.js';
+import { Commentary, showCaption } from './commentary.js';
 import { drawTowerShot } from './towers.js';
 import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
 import { applyMood, moodFor, setupSky, updateLight } from './atmosphere.js';
@@ -23,6 +23,7 @@ import { TeamRings, HealthBars } from './unitmarks.js';
 import { directorSpot } from './director.js';
 import { Instances } from './instances.js';
 import { updateShells, updateBuildings, updateRuins } from './buildingframe.js';
+import { updateCustoms } from './customs.js';
 import { enemyFinder, unitRecord, updateUnits } from './unitframe.js';
 import { Formation } from './formation.js';
 import { Crowd } from './crowd.js';
@@ -113,7 +114,7 @@ export class View3D {
     this.captions.className = 'map3d-captions';
     this.captions.setAttribute('aria-live', 'polite');
     container.appendChild(this.captions);
-    this.commentary = audio ? new Commentary(audio, { badger, names, hive: (slot) => this.formics.has(slot), onCaption: (...said) => this.caption(...said) }) : null;
+    this.commentary = audio ? new Commentary(audio, { badger, names, hive: (slot) => this.formics.has(slot), onCaption: (...said) => showCaption(this, ...said) }) : null;
     container.appendChild(this.labels.domElement);
 
     this.scene = new THREE.Scene();
@@ -544,20 +545,6 @@ export class View3D {
     this.audio.sfx(kind, vol * Math.pow(near / Math.max(d, near), 1.3), clamp(v.copy(p).project(this.camera).x * 0.75, -1, 1));
   }
 
-  /** Show who said what, in their color, for as long as they're talking (and a moment more). */
-  caption(slot, name, text, secs, hive = false) {
-    if (!this.audio?.settings.captions) return;
-    const line = document.createElement('p');
-    line.className = hive ? 'cap hive' : 'cap';
-    const who = document.createElement('b');
-    who.textContent = `${name}: `;
-    who.style.color = `#${teamOf(slot).getHexString()}`;
-    line.append(who, document.createTextNode(text));
-    this.captions.appendChild(line);
-    while (this.captions.children.length > 3) this.captions.firstChild.remove();
-    setTimeout(() => line.remove(), (secs + 2) * 1000);
-  }
-
   anyArcher(list) { return (list || []).some((u) => u.type === 'Archer'); }
 
   ground(x, z) { return new THREE.Vector3(x, this.terrain.heightAt(x, z), z); }
@@ -622,6 +609,7 @@ export class View3D {
     this.crowd.frame(now);
     updateShells(this, now);
     updateBuildings(this, now, gameDt);
+    updateCustoms(this, now, gameDt);
     this.effects.update(gameDt);
     this.terrain.marks.update(dt);
     this.terrain.grass.update(this.camera);

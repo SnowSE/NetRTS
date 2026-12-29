@@ -69,6 +69,7 @@ export function drawSite(view, rec, def, x, y, z, yaw, now, dt) {
           { life: 1 + Math.random() * 0.8, size: 0.05, color: i % 3 ? rgb : [1.6, 1.4, 0.8], gravity: 3.2, drag: 1.2, swirl: 2 });
       }
       fx.dust(v.set(x, y, z), 10, [0.66, 0.58, 0.46], 1.1);
+      view.sound('clatter', v, 0.7);
     }
     top = full * (1 - k * k);
   }

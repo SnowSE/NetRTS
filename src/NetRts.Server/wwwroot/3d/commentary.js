@@ -6,6 +6,21 @@
 
 import { towerInReach, towerShotsOf } from '../towershots.js';
 import { HIVE_LINES, readingSecs } from './hive.js';
+import { teamOf } from './team.js';
+
+/** Show who said what on the 3D view, in their color, for as long as they're talking (and a moment more). */
+export function showCaption(view, slot, name, text, secs, hive = false) {
+  if (!view.audio?.settings.captions) return;
+  const line = document.createElement('p');
+  line.className = hive ? 'cap hive' : 'cap';
+  const who = document.createElement('b');
+  who.textContent = `${name}: `;
+  who.style.color = `#${teamOf(slot).getHexString()}`;
+  line.append(who, document.createTextNode(text));
+  view.captions.appendChild(line);
+  while (view.captions.children.length > 3) view.captions.firstChild.remove();
+  setTimeout(() => line.remove(), (secs + 2) * 1000);
+}
 
 // How keen a player is to comment on each kind of event (a chance), and how long they then keep
 // quiet about it (seconds of match time). Bigger moments jump the queue.

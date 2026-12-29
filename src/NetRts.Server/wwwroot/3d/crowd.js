@@ -115,7 +115,7 @@ export class Crowd {
       for (let i = 0; i < CROWD_POINTS; i++) tT[i] = i < lead ? this.times[0] - base - (lead - i) * 1000 : this.times[i - lead] - base;
       for (const a of view.units.values()) {
         const u = a.u, p = a.pos;
-        if (!p || a.id === view.followed || view.highlight?.has(a.id) || u.effects?.includes('serum')) continue;
+        if (!p || a.id === view.followed || view.highlight?.has(a.id) || u.effects) continue;
         const dx = p.x - cam.x, dz = p.z - cam.z, dy = cam.y;
         const d2 = dx * dx + dy * dy + dz * dz, lim = was.has(a.id) ? NEAR : FAR;
         if (d2 < lim * lim) continue;

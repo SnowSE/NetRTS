@@ -84,6 +84,17 @@ wildflowers drawn as squares (five petals), and building sites whose seam of lig
 white. The pale "dome" inside blast rings was the blast's own light bounded by the ring's hard edge, not
 a filled disc.
 
+### Building and falling (2026-12-28)
+
+A site was a full-height cage with the model revealed by a level slice that jumped once a tick. Walls
+are now laid a course at a time around the building (`COURSES` in `3d/material.js`), a tick's progress is
+spread over the tick, and the scaffold is fitted to the building and climbs a tier ahead of the walls,
+with a hoist lifting loads from stacks that shrink; finished, the scaffold is struck (`3d/site.js`).
+Coming down has more beats: windows, charges round the foot, the blast, floors landing one on another
+as it goes over to one side, a slanted stump that burns and drops a last wall. The minimap over the 3D
+view has its own dark colors. Checked in screenshots at two ticks a second; the three new sounds
+(charge, floor, scaffold) were run but, like the collapse rumble, not heard.
+
 ### Still open
 
 - **Cascaded or cached-static shadows: not built.** Redrawing the shadow map costs about 1 ms of GPU, and

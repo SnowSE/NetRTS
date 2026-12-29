@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { clamp } from './noise.js';
 import { siegePose } from './siege.js';
 import { winnerSlot, dance } from './celebrate.js';
+import { effectRing } from './customs.js';
 import { iconShape } from './icons.js';
 import { teamOf, teamRGB } from './team.js';
 import { NO_CUT } from './material.js';
@@ -368,10 +369,11 @@ export function updateUnits(view, now, dt) {
     }
     {
       // Highlighted units (promo call-outs) get a bright, pulsing ring.
-      const hl = view.highlight?.has(a.id) || serum;
+      const worn = serum ? SHIELD_BLUE : effectRing(u);
+      const hl = view.highlight?.has(a.id) || worn;
       const rs = hl ? s * (1.3 + Math.sin(now * 0.008) * 0.15) : s;
       m.compose(v.set(p.x, ground + 0.02, p.z), q.identity(), sc.set(rs, 1, rs));
-      view.rings.add(m, (serum ? ringCol.copy(SHIELD_BLUE) : ringCol.copy(team)).multiplyScalar(hl ? 1.8 : 1));
+      view.rings.add(m, ringCol.copy(worn || team).multiplyScalar(hl ? 1.8 : 1));
     }
     view.icons.push(p.x, y + def.height * s + 0.3, p.z, team, iconShape(u.type));
     if (u.hp < u.maxHp) {

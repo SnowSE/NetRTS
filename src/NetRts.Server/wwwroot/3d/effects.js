@@ -211,7 +211,7 @@ export class Effects {
 
   /** A charge going off against a wall before the building comes down: a crack of light, sparks, a bite of masonry. */
   squib(p, teamRGB) {
-    this.onSound?.('blast', p);
+    this.onSound?.('squib', p);
     this.glow.emit(p.x, p.y, p.z, 0, 0, 0, { life: 0.1, size: 0.9, color: [2.4, 2.0, 1.4], alpha: 0.9 });
     this.spark(p, 12, [2.2, 1.6, 0.8], 1.4);
     this.debris.burst(p, 5, { width: 0.2, height: 0.2, speed: 2.2, lift: 2.6, size: 0.8, colors: [...RUBBLE, teamRGB.map((c) => c * 0.6)], smoking: 1, rest: 12 });
@@ -239,7 +239,7 @@ export class Effects {
 
   /** A floor giving way inside a falling building: dust driven out sideways all round, and a jolt. */
   pancake(p, width, at) {
-    this.onSound?.('chip', p);
+    this.onSound?.('slab', p);
     for (let i = 0; i < 10; i++) {
       const a = ((i + Math.random()) / 10) * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), sp = rand(1.6, 3);
       this.soft.emit(p.x + c * width * 0.45, p.y + at, p.z + sn * width * 0.45, c * sp, rand(-0.1, 0.4), sn * sp,

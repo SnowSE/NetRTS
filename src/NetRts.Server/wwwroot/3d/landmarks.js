@@ -64,6 +64,8 @@ export function buildLandmarks(terrain) {
   for (const site of terrain.sites) {
     if (site.onSlope) {
       const mesh = snowS(terrain, site.x, site.z);
+      mesh.userData = { plain: C.white.clone(), at: new THREE.Vector3(site.x, terrain.heightAt(site.x, site.z), site.z) };
+      terrain.letter = mesh;   // customs.js colors it
       group.add(mesh);
       tags.push({ site, pos: new THREE.Vector3(site.x, terrain.heightAt(site.x, site.z) + 3.4, site.z) });
       continue;

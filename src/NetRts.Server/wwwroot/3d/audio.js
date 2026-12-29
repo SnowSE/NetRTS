@@ -463,7 +463,7 @@ function noiseBuffer(ctx) {
 // ---------------------------------------------------------------- sound effects
 
 /** The shortest gap between two of the same effect, in seconds: a big fight shouldn't be a roar. */
-const SFX_GAP = { sword: 0.05, arrow: 0.045, arrowHit: 0.05, mine: 0.07, hammer: 0.08, chip: 0.06, death: 0.06, spawn: 0.08, tower: 0.08, blast: 0.07, explosion: 0.15, explosionBig: 0.2, collapse: 0.4, complete: 0.3, siege: 0.1, cannon: 0.1, shellHit: 0.08 };
+const SFX_GAP = { sword: 0.05, arrow: 0.045, arrowHit: 0.05, mine: 0.07, hammer: 0.08, chip: 0.06, death: 0.06, spawn: 0.08, tower: 0.08, blast: 0.07, explosion: 0.15, explosionBig: 0.2, collapse: 0.4, squib: 0.08, slab: 0.12, clatter: 0.3, bell: 0.5, firework: 0.12, complete: 0.3, siege: 0.1, cannon: 0.1, shellHit: 0.08 };
 
 class ChipSfx {
   constructor(ctx, out) {
@@ -553,6 +553,35 @@ class ChipSfx {
       case 'complete':
         [523, 659, 784, 1047].forEach((f, i) => this.tone(out, t + i * 0.07, this.square, f, f, i === 3 ? 0.22 : 0.07, 0.12));
         return 0.45;
+      case 'squib':
+        // A charge against a wall: a hard crack with almost nothing under it.
+        this.hiss(out, t, 0.07, 4200, 0.55, 'highpass');
+        this.tone(out, t, this.square, v(520), 110, 0.06, 0.2);
+        return 0.09;
+      case 'slab':
+        // A floor landing on the one below: a thud you feel, and grit after it.
+        this.tone(out, t, this.square, v(72), 28, 0.34, 0.3);
+        this.hiss(out, t, 0.4, 520, 0.4, 'lowpass', 90);
+        return 0.42;
+      case 'clatter':
+        // Scaffold poles coming down: wood on wood, a handful of knocks.
+        for (let i = 0; i < 6; i++) {
+          const at = t + i * 0.07 * v(1);
+          this.tone(out, at, this.square, v(640 + i * 45), 300, 0.03, 0.1);
+          this.hiss(out, at, 0.025, 1900, 0.12, 'bandpass');
+        }
+        return 0.55;
+      case 'bell':
+        // A tower bell: the strike, then the hum and its partials dying away one after another.
+        this.hiss(out, t, 0.03, 3000, 0.2, 'bandpass');
+        [[196, 0.26, 2.8], [392, 0.2, 2.2], [588, 0.1, 1.5], [784, 0.07, 1.1], [1166, 0.05, 0.7]].forEach(([f, vol, len]) => this.tone(out, t, this.thin, f, f * 0.997, len, vol));
+        return 2.8;
+      case 'firework':
+        // A rocket's burst a long way up: the crack, and its crackle falling.
+        this.hiss(out, t, 0.5, 1800, 0.5, 'lowpass', 200);
+        this.tone(out, t, this.square, v(150), 50, 0.2, 0.2);
+        for (let i = 0; i < 5; i++) this.hiss(out, t + 0.25 + i * 0.09 * v(1), 0.05, v(5200), 0.1, 'highpass');
+        return 0.9;
       case 'mine':
         this.tone(out, t, this.thin, v(2100), 1700, 0.025, 0.08);
         this.hiss(out, t, 0.03, 3500, 0.12, 'bandpass');
