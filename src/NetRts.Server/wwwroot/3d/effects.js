@@ -64,12 +64,15 @@ export class Effects {
     // with everything else when the map loads. (A material per ring, freed as it faded, made the shader
     // rebuild mid-match whenever the last ring had gone: a stall of up to a second each time.) The rings
     // add light, so fading one is just dimming its color.
-    // A ring is brightest at its leading edge and trails off behind it, like a wave rather than a hoop.
-    const ringGeo = new THREE.RingGeometry(0.88, 1, 64, 2).rotateX(-Math.PI / 2);
+    // A ring is a soft swell of light: brightest a little behind its leading edge, gone at the edge itself
+    // and trailing off behind. (With a hard outer edge it drew a hairline hoop round every blast, and the
+    // blast's light inside it read as a pale dome.)
+    const ringGeo = new THREE.RingGeometry(0.62, 1, 64, 6).rotateX(-Math.PI / 2);
     const ringFade = new Float32Array(ringGeo.attributes.position.count * 3);
     for (let i = 0; i < ringFade.length / 3; i++) {
-      const k = Math.pow(clamp01((Math.hypot(ringGeo.attributes.position.getX(i), ringGeo.attributes.position.getZ(i)) - 0.88) / 0.12), 2.2);
-      ringFade.fill(k, i * 3, i * 3 + 3);
+      const u = clamp01((Math.hypot(ringGeo.attributes.position.getX(i), ringGeo.attributes.position.getZ(i)) - 0.62) / 0.38);
+      const k = Math.pow(u, 2.4) * Math.pow(clamp01((1 - u) / 0.22), 1.5) * 1.9;
+      ringFade.fill(Math.min(1, k), i * 3, i * 3 + 3);
     }
     ringGeo.setAttribute('color', new THREE.BufferAttribute(ringFade, 3));
     this.rings = new MeshPool(ringGeo,

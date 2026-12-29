@@ -188,3 +188,16 @@
 .result-pill b { margin-left: 8px; text-decoration: underline; }
 .map-frame.is-full.is-cinema .result-pill { top: calc(6.5% + 18px); }
 @media (max-width: 760px) { .map-frame.is-full .result-pill { top: auto; bottom: 14px; } }
+
+/* ---------- the match in 3D: instruments of dark glass ----------
+   Over the 3D view the scoreboard, the play-by-play, the minimap's tab and the cards are a game's
+   instruments, not a web page's panels (the frame takes .hud-dark's colors in 3D: spectate.js). */
+.map-frame.is-3d.is-full .fs-panel {
+  background: linear-gradient(180deg, rgba(14, 20, 24, 0.82), rgba(10, 14, 17, 0.72));
+  border-color: var(--hud-edge-mid); backdrop-filter: blur(14px) saturate(1.25);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  scrollbar-width: thin; scrollbar-color: var(--hud-line) transparent;
+}
+.map-frame.is-3d.is-full .fs-toggle { background: none; border-bottom: 1px solid var(--hud-edge); letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.74rem; color: var(--hud-soft); }
+.map-frame.is-3d .minimap-field { border: 1px solid var(--hud-line); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 10px 30px rgba(0, 0, 0, 0.5); }
+.map-frame.is-3d .minimap-fold { background: var(--hud-bg); border-color: var(--hud-edge-mid); backdrop-filter: blur(10px); }

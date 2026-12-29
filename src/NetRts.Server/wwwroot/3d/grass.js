@@ -49,13 +49,18 @@ function tuftGeometry() {
 function flowerGeometry() {
   const pos = [], col = [], nrm = [];
   for (let i = 0; i < 3; i++) {
-    const a = i * 2.2 + 0.4, x = Math.cos(a) * 0.045 * i, z = Math.sin(a) * 0.045 * i, h = 0.1 + (i % 2) * 0.035, r = 0.022 - i * 0.003;
+    const a = i * 2.2 + 0.4, x = Math.cos(a) * 0.045 * i, z = Math.sin(a) * 0.045 * i, h = 0.1 + (i % 2) * 0.035, r = 0.03 - i * 0.004;
     pos.push(x - 0.004, 0, z, x + 0.004, 0, z, x, h, z);
     for (let k = 0; k < 3; k++) col.push(0.32, 0.4, 0.28);
-    // The head: a small square on its corner, tipped a little toward the south.
-    const head = [[-r, 0], [0, r], [r, 0], [-r, 0], [r, 0], [0, -r]];
-    for (const [dx, dz] of head) { pos.push(x + dx, h + dz * 0.3, z + dz); col.push(1, 1, 1); }
-    for (let k = 0; k < 9; k++) nrm.push(0, 1, 0);
+    // The head: five petals round a darker heart, tipped a little toward the south. (A square on its
+    // corner read as confetti from above.)
+    const at = (dx, dz, c) => { pos.push(x + dx, h + dz * 0.3, z + dz); col.push(c, c, c); };
+    for (let k = 0; k < 5; k++) {
+      const t = i * 0.7 + k * Math.PI * 0.4;
+      at(0, 0, 0.8); at(Math.cos(t - 0.5) * r, Math.sin(t - 0.5) * r, 1); at(Math.cos(t + 0.5) * r, Math.sin(t + 0.5) * r, 1);
+    }
+    for (let k = 0; k < 3; k++) { const t = k * Math.PI * 2 / 3; pos.push(x + Math.cos(t) * r * 0.3, h + 0.004 + Math.sin(t) * r * 0.09, z + Math.sin(t) * r * 0.3); col.push(0.42, 0.34, 0.16); }
+    for (let k = 0; k < 21; k++) nrm.push(0, 1, 0);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

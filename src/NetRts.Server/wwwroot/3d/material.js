@@ -233,6 +233,9 @@ ${HURT_NOISE}`)
         totalEmissiveRadiance += diffuseColor.rgb * vGlow * uGlow;
         totalEmissiveRadiance += vec3(1.0, 0.45, 0.3) * vFlash * 1.8;
         float seam = 1.0 - smoothstep(0.0, 0.035, vCut - vLocalY);
+        // The seam is a line of light climbing the walls. A floor or a slab the build is level with would
+        // light up whole and burn out white, so what faces up takes little of it.
+        seam *= mix(1.0, 0.12, abs(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))));
         totalEmissiveRadiance += mix(vec3(1.0, 0.8, 0.4), vTeamCol, 0.4) * seam * step(vCut, 50.0) * step(vHurt.x, 1.0) * 3.0;
         totalEmissiveRadiance += vec3(1.0, 0.3, 0.05) * hurtEmber * 1.5;${rim ? `
         float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);

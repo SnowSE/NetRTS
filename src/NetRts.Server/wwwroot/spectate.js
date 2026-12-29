@@ -467,6 +467,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
     audio?.setActive(on);
     renderSound();
     frame.classList.toggle('is-3d', on);
+    frame.classList.toggle('hud-dark', on);   // what sits on the 3D view is dark glass, whatever the page's theme
     canvas.hidden = on;
     box3d.hidden = !on;
     inspect(null);
