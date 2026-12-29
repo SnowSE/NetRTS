@@ -76,6 +76,14 @@ were bimodal and are not used.
   the same painting with less grass, nothing wrong found. Spawn and death rings on High now show a faint
   haze, not a disc; left as they are.
 
+### Third look (2026-12-28)
+
+A fresh look at screenshots found four things that read as unfinished, all fixed: white web panels over
+the 3D view (now dark glass, `.hud-dark` on the frame in 3D), a hard hoop round every blast (a soft swell),
+wildflowers drawn as squares (five petals), and building sites whose seam of light bloomed whole slabs to
+white. The pale "dome" inside blast rings was the blast's own light bounded by the ring's hard edge, not
+a filled disc.
+
 ### Still open
 
 - **Cascaded or cached-static shadows: not built.** Redrawing the shadow map costs about 1 ms of GPU, and
