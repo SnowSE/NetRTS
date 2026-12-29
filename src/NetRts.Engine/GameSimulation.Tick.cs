@@ -81,6 +81,11 @@ public sealed partial class GameSimulation
             }
 
             var wasAlive = !attack.Target.Dead;
+            if (crossFire && wasAlive && TurnsAside(attack.Target))
+            {
+                continue;
+            }
+
             if (crossFire && wasAlive)
             {
                 _players[attack.AttackerOwner].DamageDealt += Math.Min(attack.Damage, attack.Target.Hp);
@@ -97,7 +102,7 @@ public sealed partial class GameSimulation
 
         foreach (var player in _players.Where(p => !p.Eliminated))
         {
-            if (!_buildings.Any(b => b.Owner == player.Slot && b.Type == BuildingType.CommandCenter))
+            if (!_buildings.Any(b => b.Owner == player.Slot && b.Type == BuildingType.CommandCenter) && !LastStand(player))
             {
                 Eliminate(player, "lost every Command Center");
             }
@@ -116,6 +121,7 @@ public sealed partial class GameSimulation
             }
         }
 
+        KeepTraditions();
         CheckForEnd(MatchEndReason.Elimination);
         _visibility = null;
         UpdateMemories();

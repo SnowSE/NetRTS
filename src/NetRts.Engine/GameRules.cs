@@ -273,6 +273,16 @@ public static class GameRules
     public const int SerumTicks = 30;
     public const int SerumFactor = 2;
 
+    public const int BellTicks = 12;
+    public const int BellRange = 8;
+    public const int HomecomingTicks = 60;
+    public const int HomecomingHalls = 4;
+    public const int HomecomingSoldiers = 3;
+    public const int FoundersTick = 1888;
+    public const int FoundersGift = 188;
+    public const int GritPercent = 20;
+    public const int GritTicks = 10;
+
     private static readonly IReadOnlyDictionary<UnitType, UnitStats> ClassicUnits = new Dictionary<UnitType, UnitStats>
     {
         [UnitType.Worker] = new(Cost: 50, BuildTicks: 8, MaxHp: 40, Damage: 4, Armor: 0, Range: 1, AttackCooldown: 1, Vision: 5, Speed: 10, ProducedAt: BuildingType.CommandCenter),

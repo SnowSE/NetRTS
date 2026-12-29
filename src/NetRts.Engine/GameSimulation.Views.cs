@@ -109,6 +109,7 @@ public sealed partial class GameSimulation
             TowerShots = _towerShots.Select(ToDto).ToList(),
             Events = _spectatorEvents.Where(e => e.Tick > since).ToList(),
             Outcome = Outcome,
+            LetterOwner = _letterOwner >= 0 ? _letterOwner : null,
         };
     }
 
@@ -160,6 +161,12 @@ public sealed partial class GameSimulation
             TowerKills = p.TowerKills,
             SerumTaken = p.SerumUntilTick >= 0,
             SerumKills = p.SerumKills,
+            BellRung = p.BellUntilTick >= 0,
+            BellSaves = p.BellSaves,
+            Homecoming = p.HomecomingUntilTick >= 0,
+            LetterLit = p.LetterLit,
+            FoundersDay = p.FoundersDay,
+            Shrugs = p.Shrugs,
             CommandsQueued = p.CommandsQueued,
             CommandsRejected = p.CommandsRejected,
             CommandsFailed = p.CommandsFailed,
@@ -201,7 +208,7 @@ public sealed partial class GameSimulation
         Carrying = u.Carrying,
         TargetId = revealOrders ? u.TargetId : null,
         Destination = revealOrders && u.Destination is { } d ? new PositionDto(d.X, d.Y) : null,
-        Effects = Factor(u) > 1 ? ["serum"] : null,
+        Effects = EffectsOf(u),
     };
 
     private BuildingDto ToDto(BuildingEntity b, bool revealQueues) => new()

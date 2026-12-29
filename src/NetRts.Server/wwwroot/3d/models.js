@@ -741,6 +741,8 @@ export function buildModels(badger) {
     nugget: nugget(badger),
     shield: roundShield(),
     scaffold: scaffold(),
+    // One block in whatever color it is drawn with, standing on the ground: a site's hoist, rope and stacks (site.js).
+    beam: new Builder().add(box(1, 1, 1), K.team, { team: 1, at: [0, 0.5, 0] }).build(),
     fortify: { stone: fortifyStone(), buttresses: fortifyButtresses() },
     shell: shell(badger),
   };

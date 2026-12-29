@@ -243,6 +243,14 @@ public sealed record PlayerMatchStatsDto
     /// <summary>Enemy units killed by serum-boosted soldiers.</summary>
     public int SerumKills { get; init; }
 
+    /// <summary>Campus traditions this player kept, and what came of them.</summary>
+    public bool BellRung { get; init; }
+    public int BellSaves { get; init; }
+    public bool Homecoming { get; init; }
+    public bool LetterLit { get; init; }
+    public bool FoundersDay { get; init; }
+    public int Shrugs { get; init; }
+
     /// <summary>Commands accepted into the queue.</summary>
     public int CommandsQueued { get; init; }
 
@@ -291,6 +299,10 @@ public sealed record SpectatorStateDto
     public IReadOnlyList<TowerShotDto> TowerShots { get; init; } = [];
     public IReadOnlyList<GameEventDto> Events { get; init; } = [];
     public MatchOutcomeDto? Outcome { get; init; }
+
+    /// <summary>The slot whose color the letter on the hill wears; left out while it is plain.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LetterOwner { get; init; }
 }
 
 public sealed record SpectatorPlayerDto
@@ -340,6 +352,9 @@ public sealed record ReplayDto
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ReplayBoostDto>? Boosts { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReplayTraditionDto>? Traditions { get; init; }
+
     /// <summary>How the match ended; null while it is still being played.</summary>
     public MatchOutcomeDto? Outcome { get; init; }
 }
@@ -353,6 +368,8 @@ public sealed record ReplayCommandDto(
 public sealed record ReplaySurrenderDto(int Tick, int Slot);
 
 public sealed record ReplayBoostDto(int Tick, int Slot);
+
+public sealed record ReplayTraditionDto(int Tick, int Slot, string Kind);
 
 /// <summary>
 /// Score and army over a match, sampled every <see cref="Step"/> ticks and at its last tick: what the

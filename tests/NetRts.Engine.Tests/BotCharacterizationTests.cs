@@ -20,7 +20,7 @@ public class BotCharacterizationTests
     [InlineData("rusher", "economist", 1, "AFA39928DF0CCC57")]
     [InlineData("rusher", "balanced", 1, "5518A6E1A6B0CF11")]
     [InlineData("rusher", "sitter", 2, "74572C97AD4B49EF")]
-    [InlineData("economist", "balanced", 2, "EC9FF2B0572C8C92")]
+    [InlineData("economist", "balanced", 2, "E759826F8F97B3E9")]
     [InlineData("economist", "sitter", 1, "8D6649584AC2F617")]
     [InlineData("balanced", "sitter", 2, "8E8FB53C5ABFB462")]
     [InlineData("balanced", "rusher", 3, "58E92A55DA4729E9")]
@@ -36,10 +36,10 @@ public class BotCharacterizationTests
     /// <summary>The same under the spring rules, where the bots farm, learn Campanology, train counters and spread out.</summary>
     [Theory]
     [InlineData("rusher", "economist", 1, "D4C6814BA18EC52C")]
-    [InlineData("economist", "balanced", 2, "EB95B97B8F7E955D")]
+    [InlineData("economist", "balanced", 2, "C1FFF49E94905921")]
     [InlineData("balanced", "rusher", 3, "01B6BE1E9029365A")]
     [InlineData("poky", "sitter", 1, "243E792350A39288")]
-    [InlineData("formics", "balanced", 2, "7A82EA4E6EF41249")]
+    [InlineData("formics", "balanced", 2, "FF34B3CB430115DA")]
     public void House_bots_play_the_same_commands_under_the_spring_rules(string bot0, string bot1, int seed, string expected)
     {
         var hash = PlayAndHash(seed, [HouseBots.Create(bot0), HouseBots.Create(bot1)], blocks: null, GameRules.SpringDraft);

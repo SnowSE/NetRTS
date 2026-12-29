@@ -43,6 +43,13 @@ internal sealed class PlayerState(Guid id, int slot, string name, RuleSet rules)
     /// <summary>-1 until taken; then the last tick it lasts.</summary>
     public int SerumUntilTick { get; set; } = -1;
 
+    /// <summary>-1 until rung; then the last tick its shelter lasts.</summary>
+    public int BellUntilTick { get; set; } = -1;
+    public bool Pledged { get; set; }
+
+    /// <summary>-1 until the last Command Center falls on a pledged player; then the last tick of their stand.</summary>
+    public int HomecomingUntilTick { get; set; } = -1;
+
     // Match statistics, reported in PlayerResultDto.Stats. They never affect play.
     public SortedDictionary<UnitType, int> UnitsTrained { get; } = [];
     public SortedDictionary<BuildingType, int> BuildingsCompleted { get; } = [];
@@ -60,6 +67,10 @@ internal sealed class PlayerState(Guid id, int slot, string name, RuleSet rules)
     public int Spoils { get; set; }
     public int TowerKills { get; set; }
     public int SerumKills { get; set; }
+    public int BellSaves { get; set; }
+    public bool LetterLit { get; set; }
+    public bool FoundersDay { get; set; }
+    public int Shrugs { get; set; }
     public int CommandsQueued { get; set; }
     public int CommandsRejected { get; set; }
     public int CommandsFailed { get; set; }
@@ -136,6 +147,12 @@ internal sealed class UnitEntity : Entity
     public int Cooldown { get; set; }
     public int MovePoints { get; set; }
     public int SerumUntilTick { get; set; } = -1;
+    public int ShelterUntilTick { get; set; } = -1;
+    public int AlumniUntilTick { get; set; } = -1;
+
+    /// <summary>Ticks in a row this unit has been badly hurt, and the tick it stopped caring (-1: not yet).</summary>
+    public int LowTicks { get; set; }
+    public int GritTick { get; set; } = -1;
 
     /// <summary>Ticks in a row this unit has been idle (statistics only).</summary>
     public int IdleTicks { get; set; }

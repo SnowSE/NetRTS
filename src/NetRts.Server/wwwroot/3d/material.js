@@ -106,6 +106,21 @@ const SAG = `
           transformed.xz += sagK * (sagH.xz - 0.5) * 0.1;
         }`;
 
+/**
+ * Where a building going up stops, at a place around it: walls are laid a course at a time, each course
+ * around the building from the same corner, so the top is a step that travels and not a level slice.
+ * courseLap is how far around the course in hand has got (0 to 1), courseAround this fragment's place.
+ * Shared with the shadow pass.
+ */
+export const COURSE = 0.05;
+const COURSES = `
+        varying vec2 vLocalXZ;
+        float courseAround() { return atan(vLocalXZ.y, vLocalXZ.x) / 6.2832 + 0.5; }
+        float courseCut(float cut) {
+          float lap = fract(cut / ${COURSE.toFixed(3)});
+          return floor(cut / ${COURSE.toFixed(3)}) * ${COURSE.toFixed(3)} + (courseAround() < lap ? ${COURSE.toFixed(3)} : 0.0);
+        }`;
+
 /** Soot, char and embers on a damaged building, and the broken edge of a ruin (the fragment side of iHurt). */
 const HURT_NOISE = `
         float hurtHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -196,20 +211,31 @@ export function entityMaterial({ rim = false, crowd = null } = {}) {
         attribute float team; attribute float glow; attribute vec2 limb;
         ${crowd ? CROWD_DECL : 'attribute vec4 iTeam; attribute vec3 iCut; attribute vec3 iWalk; attribute vec2 iDraw;'}
         varying float vTeam; varying float vGlow; varying vec3 vTeamCol; varying float vFlash; varying float vCut; varying float vLocalY;
-        varying vec2 vHurt; varying vec3 vHurtAt;`)
+        varying vec2 vHurt; varying vec3 vHurtAt; varying vec2 vLocalXZ; varying vec2 vLean;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${crowd ? CROWD_PATH : ''}
-        vTeam = team; vGlow = glow; vTeamCol = iTeam.rgb; vFlash = iTeam.a; vCut = iCut.x; vLocalY = position.y;
+        vTeam = team; vGlow = glow; vTeamCol = iTeam.rgb; vFlash = iTeam.a; vCut = iCut.x; vLocalY = position.y; vLocalXZ = position.xz;
+        // The side a building falls toward when it comes down (buildingframe.js): buildings have no bow to draw, so it rides in iDraw.
+        vLean = iDraw;
 ${POSE}
 ${SAG}
         vHurt = iHurt; vHurtAt = hurtAt;${crowd ? CROWD_PLACE : ''}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vTeam; varying float vGlow; varying vec3 vTeamCol; varying float vFlash; varying float vCut; varying float vLocalY;
-        varying vec2 vHurt; varying vec3 vHurtAt; uniform float uHurtTime; uniform float uGlow;
+        varying vec2 vHurt; varying vec3 vHurtAt; varying vec2 vLean; uniform float uHurtTime; uniform float uGlow;
+${COURSES}
 ${HURT_NOISE}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        // A ruin's walls are broken off raggedly, not sliced level.
-        if (vLocalY > vCut + (vHurt.x > 1.0 ? (hurtNoise(vHurtAt * vec3(13.0, 0.0, 13.0)) - 0.4) * 0.5 * vHurt.y : 0.0)) discard;`)
+        float cutAt = vCut;
+        if (vHurt.x > 1.0) {
+          // A ruin's walls are broken off raggedly, not sliced level, and lowest on the side it fell toward
+          // (more so the further down it has come).
+          float down = clamp((1.0 - vCut / max(0.01, vHurt.y)) / 0.76, 0.0, 1.0);
+          cutAt += ((hurtNoise(vHurtAt * vec3(13.0, 0.0, 13.0)) - 0.4) * 0.5 - dot(vLocalXZ, vLean) * 0.5 * down) * vHurt.y;
+        } else if (vCut < 50.0) {
+          cutAt = courseCut(vCut);
+        }
+        if (vLocalY > cutAt) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vTeamCol, vTeam);
         // Contact shading: models darken toward the ground, so they sit in the land rather than on it.
@@ -232,11 +258,15 @@ ${HURT_NOISE}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * vGlow * uGlow;
         totalEmissiveRadiance += vec3(1.0, 0.45, 0.3) * vFlash * 1.8;
-        float seam = 1.0 - smoothstep(0.0, 0.035, vCut - vLocalY);
+        float seam = 1.0 - smoothstep(0.0, 0.022, cutAt - vLocalY);
+        // Brightest where the course is being laid.
+        float lead = abs(courseAround() - fract(vCut / ${COURSE.toFixed(3)}));
+        seam *= 0.45 + 1.4 * (1.0 - smoothstep(0.0, 0.07, min(lead, 1.0 - lead)));
         // The seam is a line of light climbing the walls. A floor or a slab the build is level with would
         // light up whole and burn out white, so what faces up takes little of it.
         seam *= mix(1.0, 0.12, abs(dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))));
-        totalEmissiveRadiance += mix(vec3(1.0, 0.8, 0.4), vTeamCol, 0.4) * seam * step(vCut, 50.0) * step(vHurt.x, 1.0) * 3.0;
+        // (Only a building's own walls: its scaffold is drawn without a height, vHurt.y, and stays plain wood.)
+        totalEmissiveRadiance += mix(vec3(1.0, 0.8, 0.4), vTeamCol, 0.4) * seam * step(vCut, 50.0) * step(vHurt.x, 1.0) * step(0.001, vHurt.y) * 3.0;
         totalEmissiveRadiance += vec3(1.0, 0.3, 0.05) * hurtEmber * 1.5;${rim ? `
         float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
         totalEmissiveRadiance += vTeamCol * pow(1.0 - facing, 2.2) * uRim;` : ''}`);
@@ -252,11 +282,11 @@ export function entityDepthMaterial({ crowd = null } = {}) {
   m.onBeforeCompile = (sh) => {
     if (crowd) Object.assign(sh.uniforms, crowd);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec2 limb; ${crowd ? CROWD_DECL : 'attribute vec3 iCut; attribute vec3 iWalk; attribute vec2 iDraw;'} varying float vCut; varying float vLocalY;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>${crowd ? CROWD_PATH : ''}\nvCut = iCut.x; vLocalY = position.y;\n${POSE}\n${SAG}${crowd ? CROWD_PLACE : ''}`);
+      .replace('#include <common>', `#include <common>\nattribute vec2 limb; ${crowd ? CROWD_DECL : 'attribute vec3 iCut; attribute vec3 iWalk; attribute vec2 iDraw;'} varying float vCut; varying float vLocalY; varying vec2 vLocalXZ; varying float vRuin;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>${crowd ? CROWD_PATH : ''}\nvCut = iCut.x; vLocalY = position.y; vLocalXZ = position.xz; vRuin = iCut.y;\n${POSE}\n${SAG}${crowd ? CROWD_PLACE : ''}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vCut; varying float vLocalY;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLocalY > vCut) discard;');
+      .replace('#include <common>', `#include <common>\nvarying float vCut; varying float vLocalY; varying float vRuin;\n${COURSES}`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vLocalY > (vCut < 50.0 && vRuin <= 1.0 ? courseCut(vCut) : vCut)) discard;');
   };
   m.customProgramCacheKey = () => (crowd ? 'netrts-entity-depth-crowd' : 'netrts-entity-depth');
   return m;

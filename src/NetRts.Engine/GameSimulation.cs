@@ -318,7 +318,7 @@ public sealed partial class GameSimulation
     /// Bump when a change to the simulation would make an old replay play out differently, even if no
     /// number in <see cref="GameRules"/> changed. Part of <see cref="GameRules.Version"/>.
     /// </summary>
-    public const int Revision = 2;
+    public const int Revision = 3;
 
     /// <summary>Re-simulates a recorded match from its replay.</summary>
     /// <param name="replay">The match to re-simulate.</param>
@@ -345,6 +345,7 @@ public sealed partial class GameSimulation
         var commandsByTick = replay.Commands.ToLookup(c => c.Tick);
         var surrendersByTick = replay.Surrenders.ToLookup(s => s.Tick);
         var boostsByTick = (replay.Boosts ?? []).ToLookup(b => b.Tick);
+        var traditionsByTick = (replay.Traditions ?? []).ToLookup(t => t.Tick);
         while (sim.Status == MatchStatus.Active)
         {
             foreach (var c in commandsByTick[sim.Tick])
@@ -355,6 +356,11 @@ public sealed partial class GameSimulation
             foreach (var b in boostsByTick[sim.Tick])
             {
                 sim.Boost(b.Slot);
+            }
+
+            foreach (var t in traditionsByTick[sim.Tick])
+            {
+                sim.Keep(t.Slot, Enum.Parse<Tradition>(t.Kind));
             }
 
             var surrenders = surrendersByTick[sim.Tick].ToList();
@@ -391,6 +397,7 @@ public sealed partial class GameSimulation
         Commands = _replayCommands.ToList(),
         Surrenders = _replaySurrenders.ToList(),
         Boosts = _replayBoosts.Count > 0 ? _replayBoosts.ToList() : null,
+        Traditions = _replayTraditions.Count > 0 ? _replayTraditions.ToList() : null,
         Outcome = Outcome,
     };
 

@@ -364,6 +364,153 @@ public class CombatAndVictoryTests
         Assert.Equal(original.StateHash(), replay.StateHash());
     }
 
+    [Fact]
+    public void The_bell_sends_nearby_workers_home_and_nothing_hurts_them()
+    {
+        var sim = TestGames.New();
+        Assert.Equal(TraditionResult.Missing, sim.Keep(0, Tradition.Bell));
+        sim.SpawnBuilding(0, BuildingType.GuardTower, 14, 14);
+        var worker = sim.SpawnUnit(0, UnitType.Worker, 17, 17);
+        var raider = sim.SpawnUnit(1, UnitType.Soldier, 18, 17);
+        sim.SetHp(raider, 5000);
+
+        Assert.Equal(TraditionResult.Kept, sim.Keep(0, Tradition.Bell));
+        Assert.Equal(TraditionResult.Already, sim.Keep(0, Tradition.Bell));
+        sim.SubmitOne(1, TestGames.AttackTarget(worker, raider)).AssertAccepted();
+        sim.Step();
+
+        Assert.Equal(["bell"], sim.GetPlayerView(0).Units.Single(u => u.Id == worker).Effects);
+        Assert.Contains(sim.GetPlayerView(1, sinceTick: 0).Events, e => e.Kind == "BellRung" && e.Message.StartsWith("alpha: The bell is ringing.", StringComparison.Ordinal));
+        sim.Run(GameRules.BellTicks - 1);
+
+        var (x, y, hp) = sim.Find(worker)!.Value;
+        Assert.Equal(40, hp);
+        Assert.True(Math.Max(Math.Abs(x - 7), Math.Abs(y - 7)) <= 9, $"The worker should be nearly home, not at ({x},{y}).");
+        sim.Run(6);
+        Assert.True(sim.Find(worker) is not { Hp: 40 }, "The shelter should have ended.");
+    }
+
+    [Fact]
+    public void A_pledged_player_gets_a_last_stand_when_the_command_center_falls()
+    {
+        var sim = TestGames.New();
+        Assert.Equal(TraditionResult.Missing, sim.Keep(0, Tradition.Homecoming));
+        sim.SpawnBuilding(0, BuildingType.Barracks, 12, 12);
+        Assert.Equal(TraditionResult.Kept, sim.Keep(0, Tradition.Homecoming));
+        Assert.Equal(TraditionResult.Already, sim.Keep(0, Tradition.Homecoming));
+
+        sim.SetHp(sim.CommandCenterId(0), 0);
+        sim.Step();
+
+        Assert.False(sim.IsEliminated(0));
+        Assert.Equal(GameRules.HomecomingSoldiers, sim.UnitIds(0, UnitType.Soldier).Count());
+        Assert.All(sim.GetSpectatorView().Units.Where(u => u.Type == UnitType.Soldier), u => Assert.Equal(["alumni"], u.Effects));
+        Assert.Contains(sim.GetSpectatorView(sinceTick: 0).Events, e => e.Kind == "Homecoming" && e.Owner == 0);
+
+        sim.Run(GameRules.HomecomingTicks - 1);
+        Assert.False(sim.IsEliminated(0));
+        sim.Step();
+        Assert.True(sim.IsEliminated(0));
+        Assert.Equal(TestGames.P2, sim.Outcome!.WinnerId);
+    }
+
+    [Fact]
+    public void A_last_stand_that_raises_a_new_command_center_plays_on()
+    {
+        var sim = TestGames.New();
+        sim.SpawnBuilding(0, BuildingType.Barracks, 12, 12);
+        sim.Keep(0, Tradition.Homecoming);
+        sim.SetHp(sim.CommandCenterId(0), 0);
+        sim.Step();
+
+        sim.SpawnBuilding(0, BuildingType.CommandCenter, 12, 15, completed: false);
+        sim.Run(GameRules.HomecomingTicks + 5);
+
+        Assert.False(sim.IsEliminated(0));
+        Assert.Equal(MatchStatus.Active, sim.Status);
+    }
+
+    [Fact]
+    public void Founders_day_comes_on_tick_1888()
+    {
+        var sim = TestGames.New(maxTicks: 2000);
+        sim.Run(GameRules.FoundersTick - 1);
+        var before = sim.Resources(1);
+        Assert.DoesNotContain(sim.GetSpectatorView(sinceTick: 0).Events, e => e.Kind == "FoundersDay");
+
+        sim.Step();
+
+        Assert.Equal(before + GameRules.FoundersGift, sim.Resources(1));
+        Assert.Contains(sim.GetSpectatorView(sinceTick: 0).Events, e => e.Kind == "FoundersDay" && e.Tick == 1888);
+        Assert.Contains(sim.GetPlayerView(1, sinceTick: 0).Events, e => e.Kind == "FoundersDay");
+    }
+
+    [Fact]
+    public void The_letter_on_the_hill_takes_the_color_of_whoever_waits_at_its_foot()
+    {
+        var sim = TestGames.New();
+        var (x, y) = sim.HillFoot;
+        sim.Step();
+        Assert.Null(sim.GetSpectatorView().LetterOwner);
+
+        var scout = sim.SpawnUnit(1, UnitType.Scout, x, y);
+        sim.Step();
+        Assert.Equal(1, sim.GetSpectatorView().LetterOwner);
+        Assert.Contains(sim.GetPlayerView(0, sinceTick: 0).Events, e => e.Kind == "LetterLit" && e.Message == "bravo: Lit the S on the hill.");
+
+        sim.SpawnUnit(0, UnitType.Scout, x, y);
+        sim.Step();
+        Assert.Equal(1, sim.GetSpectatorView().LetterOwner);
+
+        sim.RemoveEntity(scout);
+        sim.Step();
+        Assert.Equal(0, sim.GetSpectatorView().LetterOwner);
+    }
+
+    [Fact]
+    public void A_unit_nearly_dead_for_long_enough_shrugs_off_one_tick_of_hits()
+    {
+        var sim = TestGames.New();
+        var hurt = sim.SpawnUnit(1, UnitType.Soldier, 11, 10);
+        sim.SetHp(hurt, 20);
+        sim.Run(GameRules.GritTicks - 1);
+        Assert.Null(sim.GetSpectatorView().Units.Single(u => u.Id == hurt).Effects);
+        sim.Step();
+        Assert.Equal(["grit"], sim.GetSpectatorView().Units.Single(u => u.Id == hurt).Effects);
+
+        var attacker = sim.SpawnUnit(0, UnitType.Soldier, 10, 10);
+        sim.SetHp(attacker, 1000);
+        sim.Step();
+
+        Assert.Equal(20, sim.Find(hurt)!.Value.Hp);
+        Assert.Null(sim.GetSpectatorView().Units.Single(u => u.Id == hurt).Effects);
+        Assert.Contains(sim.GetPlayerView(1, sinceTick: 0).Events, e => e.Kind == "DontCare" && e.EntityId == hurt);
+        sim.Step();
+        Assert.Equal(20 - (9 - 1), sim.Find(hurt)!.Value.Hp);
+    }
+
+    [Fact]
+    public void Replaying_a_match_with_old_customs_reproduces_it_exactly()
+    {
+        var kept = new HashSet<Tradition>();
+        var original = FullMatchTests.Play("rusher", "balanced", seed: 25, afterTick: sim =>
+        {
+            foreach (var tradition in Enum.GetValues<Tradition>().Where(t => !kept.Contains(t)))
+            {
+                if (sim.Keep(1, tradition) == TraditionResult.Kept)
+                {
+                    kept.Add(tradition);
+                }
+            }
+        });
+
+        var replay = GameSimulation.FromReplay(original.GetReplay());
+
+        Assert.NotEmpty(original.GetReplay().Traditions!);
+        Assert.Equal(original.Tick, replay.Tick);
+        Assert.Equal(original.StateHash(), replay.StateHash());
+    }
+
     /// <summary>A slot 0 attacker next to a sturdy slot 1 soldier.</summary>
     private static (int Attacker, int Target) Duel(GameSimulation sim, UnitType type)
     {

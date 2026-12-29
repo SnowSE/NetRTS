@@ -7,6 +7,8 @@ import { teamOf, teamRGB } from './team.js';
 import { fortifyLevels, footprint, pushFortify } from './fortify.js';
 import { NO_CUT } from './material.js';
 import { Instances } from './instances.js';
+import { siteCut, drawSite } from './site.js';
+import { RUBBLE } from './debris.js';
 
 /** Where a siege shot leaves from: the arm's tip or the cannon's muzzle, or its tile if the engine is gone. */
 function muzzle(view, sh) {
@@ -71,7 +73,9 @@ export function updateShells(view, now) {
  * How a building comes down, in milliseconds: it shakes and cracks, blows, drops into its own dust, and
  * the stump left standing (this share of its height) goes cold.
  */
-const CRACK = 340, DROP = 1500, COOL = 7000, STUMP = 0.24;
+const CRACK = 760, DROP = 1900, COOL = 7000, STUMP = 0.24;
+/** When, through the cracking, each charge goes off (a share of CRACK), and how long after it is down a last wall gives way. */
+const CHARGES = [0.18, 0.4, 0.6, 0.78], LAST_WALL = 2600;
 const MAX_RUINS = 200;
 const inShot = new THREE.Frustum(), near = new THREE.Sphere();
 
@@ -89,6 +93,7 @@ export function updateBuildings(view, now, dt) {
   for (const l of view.bLayers.values()) l.begin();
   L.deposit.begin();
   L.scaffold.begin();
+  L.beam.begin();
   L.fortStone.begin();
   L.fortButtress.begin();
   const fortify = fortifyLevels(view.state);
@@ -96,7 +101,7 @@ export function updateBuildings(view, now, dt) {
   const white = new THREE.Color('#ffffff');
   const bars = view.bars;
   const camPos = view.camera.position;
-  const k = 1 - Math.exp(-6 * dt), kHurt = 1 - Math.exp(-4 * dt);
+  const kHurt = 1 - Math.exp(-4 * dt);
   const rt = now - view.lag;
   const fallen = [];
   inShot.setFromProjectionMatrix(m.multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse));
@@ -118,8 +123,7 @@ export function updateBuildings(view, now, dt) {
     const yaw = Math.round(Math.atan2(view.terrain.W / 2 - x, view.terrain.H / 2 - z) / (Math.PI / 2)) * (Math.PI / 2);
     rec.yaw = yaw;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-    const goal = b.completed ? NO_CUT : def.height * Math.max(0.04, b.constructionPercent / 100);
-    rec.cut = goal === NO_CUT || rec.cut === NO_CUT ? goal : rec.cut + (goal - rec.cut) * k;
+    rec.cut = siteCut(view, rec, def, now);
     const hit = Math.max(0, 1 - Math.abs(now - rec.hitT) / 120);
     const flash = hit * 0.07;
     // A blow makes the building shudder.
@@ -134,8 +138,8 @@ export function updateBuildings(view, now, dt) {
       const lx = 0.18 * view.buildingScale, lz = 0.32 * view.buildingScale, c = Math.cos(yaw), sn = Math.sin(yaw);
       view.effects.spark(new THREE.Vector3(x + lx * c + lz * sn, y + 0.14 * view.buildingScale, z - lx * sn + lz * c), 4, [2.4, 2.3, 2.1], 0.45);
     }
-    if (!b.completed) L.scaffold.push(m, white);
-    else if (fortify.get(b.owner)) pushFortify(L, fortify.get(b.owner), v.set(x, y, z), q, view.buildingScale, footprint(def.geo), def.height);
+    if (rec.site) drawSite(view, rec, def, x, y, z, yaw, now, dt);
+    if (b.completed && fortify.get(b.owner)) pushFortify(L, fortify.get(b.owner), v.set(x, y, z), q, view.buildingScale, footprint(def.geo), def.height);
     if (b.completed && b.hp < b.maxHp) {
       // It smokes from about a fifth gone, and burns in up to three places (the same ones each time), more
       // of them alight the worse it is. Not when nobody is looking: the sprites are for what's in shot.
@@ -165,6 +169,7 @@ export function updateBuildings(view, now, dt) {
   for (const l of view.bLayers.values()) l.end();
   L.deposit.end();
   L.scaffold.end();
+  L.beam.end();
   L.fortStone.end();
   L.fortButtress.end();
   bars.end();
@@ -185,15 +190,17 @@ function topple(view, fallen) {
 }
 
 /**
- * Fallen buildings come down in three beats. They shake and crack, grit and the first pieces coming off
- * them. They blow. Then, over a second and a half, the model is cut away from the top down (the same cut
- * construction uses, so its shadow goes with it), leaning and sinking, shedding rubble, with dust rolling
- * out from its foot. What's left is a ruin: a charred, broken stump of the walls, its embers going out,
- * which stands until something is built there.
+ * Fallen buildings come down in beats. The windows go and the walls shake and crack, while charges go off
+ * around the foot, one corner after another. It blows, and whatever was inside goes up on the wind. Then,
+ * over two seconds, the model is cut away from the top down (the same cut construction uses, so its
+ * shadow goes with it), going over toward one side and sinking, each floor driving dust out as it lands on
+ * the one below, slabs peeling off the high side. What's left is a ruin: a charred stump, tallest on the
+ * side it fell away from, that burns a while, drops one last wall, and stands, its embers going out, until
+ * something is built there.
  */
 export function updateRuins(view, now, dt) {
   if (!view.ruins.length) return;
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), tip = new THREE.Quaternion(), axis = new THREE.Vector3(), v = new THREE.Vector3(), sc = new THREE.Vector3();
   const dark = new THREE.Color('#3a3430'), col = new THREE.Color();
   // A ruin goes when something is built on its tile (looked at once a tick, not every frame).
   if (view.ruinsSeen !== view.state) {
@@ -209,6 +216,9 @@ export function updateRuins(view, now, dt) {
     const top = Math.min(r.cut ?? NO_CUT, def.height);
     const tall = top * view.buildingScale, width = footprint(def.geo) * view.buildingScale;
     const rgb = teamRGB(b.owner);
+    // The side it goes over toward: in its own frame for the cut (material.js), and on the map for the lean and what's thrown.
+    const la = b.id * 2.4, lx = Math.cos(la), lz = Math.sin(la), cy = Math.cos(r.yaw), sy = Math.sin(r.yaw);
+    const wx = lx * cy + lz * sy, wz = -lx * sy + lz * cy;
     let fall = 0, hurt = r.hurt, shake = 0;
     if (t >= CRACK) {
       if (r.stage < 2) {
@@ -216,23 +226,42 @@ export function updateRuins(view, now, dt) {
         const big = b.type === 'CommandCenter' || b.completed;
         fx.explosion(r.p, rgb, big);
         if (b.completed) fx.collapse(r.p);
+        if (b.completed && view.badger) fx.papers(r.p, tall, big ? 26 : 12);
         view.hotspots.push({ x: r.p.x, z: r.p.z, t: now, size: big ? 12 : 6 });
         if (b.type === 'CommandCenter') view.onDrama?.('hq', r.p);
       }
       const k = clamp((t - CRACK) / DROP, 0, 1);
       fall = k * k * (3 - 2 * k);
-      hurt = 1.001 + clamp((t - CRACK - DROP) / COOL, 0, 0.999);
+      const down = t - CRACK - DROP;
+      hurt = 1.001 + clamp(down / COOL, 0, 0.999);
       if (k < 1 && dt > 0) {
         shake = 0.02 * (1 - k);
         // The walls shed pieces from wherever they've come down to, and the dust rolls out.
         const at = tall * (1 - fall * (1 - STUMP));
         if (Math.random() < dt * 16) fx.crumble(r.p, rgb, 1, width, at * 0.5, at);
         if (Math.random() < dt * 10 * (1 - k * 0.5)) fx.dustCloud(r.p, 1, width);
+        // A floor lands on the one below: three times on the way down, with a slab off the side left standing.
+        const floor = Math.floor(k * 4);
+        if (floor > (r.floor ?? 0) && floor < 4) {
+          r.floor = floor;
+          fx.pancake(r.p, width, at * 0.6);
+          fx.debris.burst(v.set(r.p.x - wx * width * 0.4, r.p.y + at * 0.7, r.p.z - wz * width * 0.4), 3, { width: width * 0.5, height: at * 0.3, speed: 1.1, lift: 0.8, size: 1.8, colors: RUBBLE.slice(0, 2), rest: 25 });
+        }
       } else if (r.stage < 3) {
         // Down: a last roll of dust, and the big pieces of it lie in the footprint as long as the ruin does.
         r.stage = 3;
         fx.dustCloud(r.p, 4, width);
         fx.rubble(r.p, rgb, 5, width);
+      } else if (dt > 0 && down < COOL) {
+        // It burns on the side left standing, less as it cools; and after a while one more wall lets go.
+        const sev = 0.75 * (1 - down / COOL);
+        fx.burning(v.set(r.p.x - wx * width * 0.25, r.p.y + tall * STUMP * 0.8, r.p.z - wz * width * 0.25), sev, dt);
+        if (sev > 0.4) view.lights.fire(`ruin${b.id}`, v, sev);
+        if (r.stage < 4 && down > LAST_WALL) {
+          r.stage = 4;
+          fx.pancake(r.p, width * 0.7, tall * STUMP * 0.5);
+          fx.debris.burst(v.set(r.p.x - wx * width * 0.35, r.p.y + tall * STUMP, r.p.z - wz * width * 0.35), 4, { width: width * 0.4, height: 0.2, speed: 0.9, lift: 0.6, size: 1.7, colors: RUBBLE.slice(0, 2), rest: 30 });
+        }
       }
     } else if (t >= 0) {
       const k = t / CRACK;
@@ -240,14 +269,24 @@ export function updateRuins(view, now, dt) {
       shake = 0.012 + 0.03 * k;
       if (r.stage < 1) {
         r.stage = 1;
+        r.charges = 0;
         fx.crumble(r.p, rgb, 4, width, tall * 0.5, tall);
         fx.dustCloud(r.p, 2, width);
+        if (b.completed) {
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) fx.glass(v.set(r.p.x + dx * width * 0.45, r.p.y + tall * 0.55, r.p.z + dz * width * 0.45), dx, dz);
+        }
+      }
+      // The charges, corner after corner round the foot (only a finished building is worth the powder).
+      while (b.completed && r.charges < CHARGES.length && k >= CHARGES[r.charges]) {
+        const a = r.yaw + Math.PI / 4 + r.charges * Math.PI / 2 * (b.id % 2 ? 1 : -1) + b.id;
+        fx.squib(v.set(r.p.x + Math.cos(a) * width * 0.55, r.p.y + tall * (0.12 + 0.1 * (r.charges % 2)), r.p.z + Math.sin(a) * width * 0.55), rgb);
+        r.charges++;
       }
     }
-    const lean = Math.sin(b.id * 1.7) * 0.16 * fall;
-    e.set(lean, r.yaw, Math.cos(b.id * 2.3) * 0.13 * fall);
+    // It goes over toward its low side as it comes down.
     shake *= view.buildingScale;
-    m.compose(v.set(r.p.x + Math.sin(now * 0.09) * shake, r.p.y - fall * 0.1, r.p.z + Math.cos(now * 0.11) * shake), q.setFromEuler(e), sc.setScalar(view.buildingScale));
-    buildingLayer(view, def).push(m, col.copy(teamOf(b.owner)).lerp(dark, fall * 0.6), 0, fall > 0 ? top * (1 - fall * (1 - STUMP)) : r.cut, null, null, hurt, def.height);
+    q.setFromAxisAngle(axis.set(0, 1, 0), r.yaw).premultiply(tip.setFromAxisAngle(axis.set(wz, 0, -wx), 0.2 * fall));
+    m.compose(v.set(r.p.x + Math.sin(now * 0.09) * shake + wx * fall * 0.05, r.p.y - fall * 0.1, r.p.z + Math.cos(now * 0.11) * shake + wz * fall * 0.05), q, sc.setScalar(view.buildingScale));
+    buildingLayer(view, def).push(m, col.copy(teamOf(b.owner)).lerp(dark, fall * 0.6), 0, fall > 0 ? top * (1 - fall * (1 - STUMP)) : r.cut, null, [lx, lz], hurt, def.height);
   }
 }

@@ -209,6 +209,45 @@ export class Effects {
     }
   }
 
+  /** A charge going off against a wall before the building comes down: a crack of light, sparks, a bite of masonry. */
+  squib(p, teamRGB) {
+    this.onSound?.('blast', p);
+    this.glow.emit(p.x, p.y, p.z, 0, 0, 0, { life: 0.1, size: 0.9, color: [2.4, 2.0, 1.4], alpha: 0.9 });
+    this.spark(p, 12, [2.2, 1.6, 0.8], 1.4);
+    this.debris.burst(p, 5, { width: 0.2, height: 0.2, speed: 2.2, lift: 2.6, size: 0.8, colors: [...RUBBLE, teamRGB.map((c) => c * 0.6)], smoking: 1, rest: 12 });
+    this.dust(p, 4, [0.6, 0.54, 0.46], 0.9);
+    this.lights?.flash({ x: p.x, y: p.y + 0.3, z: p.z }, 9, 0.25);
+    this.shake = Math.max(this.shake, 0.22);
+  }
+
+  /** Windows going: glass thrown out from a face of the building, catching the light. */
+  glass(p, dx, dz) {
+    for (let i = 0; i < 9; i++) {
+      this.glow.emit(p.x, p.y, p.z, dx * rand(0.8, 2.4) + rand(-0.6, 0.6), rand(-0.2, 1.4), dz * rand(0.8, 2.4) + rand(-0.6, 0.6),
+        { life: rand(0.4, 0.8), size: rand(0.02, 0.04), color: [1.3, 1.7, 2.0], gravity: 6, drag: 0.8 });
+    }
+  }
+
+  /** What was inside, on the wind after the blast: papers that flutter down over the next few seconds. */
+  papers(p, height, n = 22) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, sp = rand(0.4, 1.8);
+      this.soft.emit(p.x, p.y + height * rand(0.5, 1), p.z, Math.cos(a) * sp, rand(1.2, 3.2), Math.sin(a) * sp,
+        { life: rand(3.5, 6.5), size: rand(0.03, 0.045), color: [0.95, 0.94, 0.88], alpha: 0.95, gravity: 0.7, drag: 1.6, swirl: 4, floor: p.y + 0.02 });
+    }
+  }
+
+  /** A floor giving way inside a falling building: dust driven out sideways all round, and a jolt. */
+  pancake(p, width, at) {
+    this.onSound?.('chip', p);
+    for (let i = 0; i < 10; i++) {
+      const a = ((i + Math.random()) / 10) * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), sp = rand(1.6, 3);
+      this.soft.emit(p.x + c * width * 0.45, p.y + at, p.z + sn * width * 0.45, c * sp, rand(-0.1, 0.4), sn * sp,
+        { life: rand(0.7, 1.3), size: rand(0.16, 0.26), grow: 2.2, color: [0.62, 0.56, 0.48], alpha: 0.55, drag: 3, floor: p.y });
+    }
+    this.shake = Math.max(this.shake, 0.3);
+  }
+
   /** The sound of a building coming down, once as it starts to fall. */
   collapse(p) { this.onSound?.('collapse', p); }
 

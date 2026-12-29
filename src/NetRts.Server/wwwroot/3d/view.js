@@ -203,6 +203,7 @@ export class View3D {
     L.nugget = new Instances(this.scene, this.models.nugget, this.mat, this.depthMat, 32);
     L.shield = new Instances(this.scene, this.models.shield, this.mat, this.depthMat, 16);
     L.scaffold = new Instances(this.scene, this.models.scaffold, this.mat, this.depthMat, 8);
+    L.beam = new Instances(this.scene, this.models.beam, this.mat, this.depthMat, 32);
     L.fortStone = new Instances(this.scene, this.models.fortify.stone, this.mat, this.depthMat, 16);
     L.fortButtress = new Instances(this.scene, this.models.fortify.buttresses, this.mat, this.depthMat, 16);
     L.shell = new Instances(this.scene, this.models.shell, this.mat, this.depthMat, 16);

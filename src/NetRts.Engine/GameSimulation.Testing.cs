@@ -116,6 +116,8 @@ public sealed partial class GameSimulation
         return crowded is null ? null : $"{crowded.Count()} workers dig from {crowded.Key}";
     }
 
+    internal (int X, int Y) HillFoot => ((_letter ??= FootOfTheHill()).X, _letter.Value.Y);
+
     internal void Run(int ticks)
     {
         for (var i = 0; i < ticks; i++)
