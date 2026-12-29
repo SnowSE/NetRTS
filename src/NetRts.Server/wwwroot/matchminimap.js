@@ -33,7 +33,8 @@ export function matchMinimap(frame, view3d, { scope }) {
   let colors = [], theme = {};
   const readTheme = () => {
     colors = playerColors();
-    theme = { open: cssVar('--terrain-open'), rock: cssVar('--terrain-rock'), ore: cssVar('--ore'), fog: cssVar('--fog'), outline: cssVar('--outline') };
+    // Its own colors (match.css): it lies on the 3D view, which is dark whatever the page's theme.
+    theme = { open: cssVar('--terrain-open', root), rock: cssVar('--terrain-rock', root), ore: cssVar('--ore', root), fog: cssVar('--fog', root), outline: cssVar('--outline', root) };
     ground = null;
     state = null;
   };

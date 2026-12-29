@@ -199,5 +199,7 @@
   scrollbar-width: thin; scrollbar-color: var(--hud-line) transparent;
 }
 .map-frame.is-3d.is-full .fs-toggle { background: none; border-bottom: 1px solid var(--hud-edge); letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.74rem; color: var(--hud-soft); }
+/* The minimap is a dark instrument too: the valley at dusk, with the teams' colors bright on it. */
+.minimap { --terrain-open: #1b2620; --terrain-rock: #5d564a; --ore: #e0a63c; --fog: rgba(6, 9, 11, 0.62); --outline: #05080a; }
 .map-frame.is-3d .minimap-field { border: 1px solid var(--hud-line); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 10px 30px rgba(0, 0, 0, 0.5); }
 .map-frame.is-3d .minimap-fold { background: var(--hud-bg); border-color: var(--hud-edge-mid); backdrop-filter: blur(10px); }

@@ -18,6 +18,17 @@ public static class MatchEndpoints
 
     internal sealed record SerumRequest(string? IfGrenadeThrown);
 
+    /// <summary>An old custom: the question its request must answer, and what the server says back.</summary>
+    private sealed record Custom(Tradition Tradition, string Asks, string Answer, string Unanswered, string Kept, string MissingCode, string Missing, string AlreadyCode, string Already);
+
+    private static readonly Dictionary<string, Custom> Customs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["bell"] = new(Tradition.Bell, "forWhomItTolls", "thee", "Ask not for whom the bell tolls.", "It tolls for thee.",
+            "NO_BELL", "You have no bell to ring.", "BELL_RUNG", "The rope snapped."),
+        ["homecoming"] = new(Tradition.Homecoming, "whoAreWe", "badgers", "Who are we?", "Once a Badger, always a Badger.",
+            "NO_HOUSING", "Nobody has anywhere to come home to.", "ALREADY_PLEDGED", "You only come home once."),
+    };
+
     public static void MapMatchEndpoints(this IEndpointRouteBuilder app)
     {
         var matches = app.MapGroup("/api/v1/matches").WithTags("Matches");
@@ -250,6 +261,36 @@ public static class MatchEndpoints
                     SerumOutcome.Taken => Results.Ok(new { message = "Not a perfect soldier, but a good man.", untilTick }),
                     SerumOutcome.NotIssued => ApiErrors.Error(409, "NOT_SELECTED", "Is this a test?"),
                     SerumOutcome.AlreadyTaken => ApiErrors.Error(410, "SERUM_GONE", "There's no more serum. Erskine took the formula with him."),
+                    _ => ApiErrors.Error(409, "MATCH_NOT_ACTIVE", "The match is not in progress."),
+                };
+            })
+            .RequireAuthorization()
+            .ExcludeFromDescription();
+
+        matches.MapPost("/{matchId:guid}/traditions/{name}", (Guid matchId, string name, [FromBody] Dictionary<string, JsonElement>? answers, ClaimsPrincipal user, MatchManager manager, LeagueMatchManager leagues) =>
+            {
+                if (!Customs.TryGetValue(name, out var custom))
+                {
+                    return ApiErrors.Error(404, "NOT_FOUND", "Nobody here remembers that one.");
+                }
+
+                var host = LiveParticipantMatch(manager, HeatOfCaller(matchId, user, leagues), user);
+                var said = answers?.FirstOrDefault(a => string.Equals(a.Key, custom.Asks, StringComparison.OrdinalIgnoreCase)).Value;
+                if (said is not { ValueKind: JsonValueKind.String } || !string.Equals(said.Value.GetString()?.Trim(), custom.Answer, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ApiErrors.Error(400, "INVALID_REQUEST", custom.Unanswered);
+                }
+
+                if (host.Status == MatchStatus.Waiting)
+                {
+                    return NotStarted();
+                }
+
+                return host.KeepTradition(user.PlayerId(), custom.Tradition) switch
+                {
+                    TraditionResult.Kept => Results.Ok(new { message = custom.Kept }),
+                    TraditionResult.Missing => ApiErrors.Error(409, custom.MissingCode, custom.Missing),
+                    TraditionResult.Already => ApiErrors.Error(410, custom.AlreadyCode, custom.Already),
                     _ => ApiErrors.Error(409, "MATCH_NOT_ACTIVE", "The match is not in progress."),
                 };
             })

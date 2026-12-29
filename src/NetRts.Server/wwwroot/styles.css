@@ -1037,12 +1037,13 @@ pre.snippet {
 }
 .map3d-captions .cap {
   margin: 0; padding: 4px 10px; border-radius: var(--radius-s);
-  background: rgba(10, 16, 20, 0.72); color: #f2f5f4; font-size: 0.9rem; line-height: 1.3; text-align: center;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+  background: rgba(8, 12, 15, 0.86); color: #f6f8f7; font-size: 0.9rem; line-height: 1.3; text-align: center;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5); border: 1px solid rgba(226, 233, 232, 0.14);
   animation: cap-in 220ms ease-out;
 }
 .map3d-captions .cap b { font-weight: 700; }
 .map3d-captions .cap.hive { font-style: italic; color: #d4f5c0; letter-spacing: 0.02em; }   /* the Formics think, they don't speak */
+@media (max-width: 560px) { .map3d-captions .cap { font-size: 0.95rem; padding: 6px 12px; } }   /* outdoors, on a small screen */
 @keyframes cap-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .map3d-captions .cap { animation: none; } }
 

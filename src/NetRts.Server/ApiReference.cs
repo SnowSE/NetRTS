@@ -35,17 +35,20 @@ public static class ApiReference
 
             options.AddSchemaTransformer((schema, context, _) =>
             {
-                var hidden = context.JsonTypeInfo.Type switch
+                // What the reference leaves for players to find on their own.
+                string[] hidden = context.JsonTypeInfo.Type switch
                 {
-                    var t when t == typeof(UnitDto) => "effects",
-                    var t when t == typeof(ReplayCommandDto) => "boosted",
-                    var t when t == typeof(ReplayDto) => "boosts",
-                    _ => null,
+                    var t when t == typeof(UnitDto) => ["effects"],
+                    var t when t == typeof(ReplayCommandDto) => ["boosted"],
+                    var t when t == typeof(ReplayDto) => ["boosts", "traditions"],
+                    var t when t == typeof(SpectatorStateDto) => ["letterOwner"],
+                    var t when t == typeof(PlayerMatchStatsDto) => ["bellRung", "bellSaves", "homecoming", "letterLit", "foundersDay", "shrugs"],
+                    _ => [],
                 };
-                if (hidden is not null)
+                foreach (var name in hidden)
                 {
-                    schema.Properties?.Remove(hidden);
-                    schema.Required?.Remove(hidden);
+                    schema.Properties?.Remove(name);
+                    schema.Required?.Remove(name);
                 }
 
                 return Task.CompletedTask;

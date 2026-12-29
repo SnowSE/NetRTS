@@ -177,6 +177,13 @@ public static class AchievementCatalog
         new("know-when-to-fold-em", "Know When to Fold 'Em", "Surrender a match.", Fun, Bronze, c => c.Row.Surrendered, HouseBotsCount: true),
         new("by-a-thread", "By a Thread", "Win with every Command Center you have left below 10% health.", Fun, Gold,
             c => c.Won && c.Stats?.CommandCenterHealthPercent < 10, Hidden: true),
+        new("saved-by-the-bell", "Saved by the Bell", "Ring the bell.", Fun, Gold, c => c.Stats?.BellRung == true, Hidden: true),
+        new("it-tolls-for-thee", "It Tolls for Thee", "Have the bell turn aside 25 blows in one match.", Fun, Platinum, c => c.Stats?.BellSaves >= 25, Hidden: true),
+        new("homecoming", "Homecoming", "Lose your last Command Center and fight on.", Fun, Gold, c => c.Stats?.Homecoming == true, Hidden: true),
+        new("homecoming-royalty", "Homecoming Royalty", "Win a match after your Homecoming.", Fun, Platinum, c => c.Won && c.Stats?.Homecoming == true, Hidden: true),
+        new("light-the-s", "Light the S", "Light the S on the hill.", Fun, Silver, c => c.Stats?.LetterLit == true, Hidden: true),
+        new("founders-day", "Founders' Day", "Still be standing on tick 1888.", Fun, Gold, c => c.Stats?.FoundersDay == true, Hidden: true),
+        new("honey-badger-dont-care", "Honey Badger Don't Care", "Have a unit shrug off a hit it should not have survived.", Fun, Silver, c => c.Stats?.Shrugs >= 1, Hidden: true),
     ];
 
     public static readonly IReadOnlyDictionary<string, Achievement> ById = All.ToDictionary(a => a.Id);

@@ -98,8 +98,8 @@ export function playerColors() {
   return Array.from({ length: SLOT_COLORS }, (_, i) => cs.getPropertyValue(`--p${i}`).trim());
 }
 
-export function cssVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+export function cssVar(name, el = document.documentElement) {
+  return getComputedStyle(el).getPropertyValue(name).trim();
 }
 
 /**

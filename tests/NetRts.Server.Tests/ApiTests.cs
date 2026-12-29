@@ -656,6 +656,31 @@ public class ApiTests(ServerFactory factory) : IClassFixture<ServerFactory>
         Assert.DoesNotContain("\"boosted\"", document);
         Assert.DoesNotContain("\"boosts\"", document);
         Assert.DoesNotContain("Boost", document);
+        Assert.DoesNotContain("tradition", document, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"letterOwner\"", document);
+        Assert.DoesNotContain("\"shrugs\"", document);
+    }
+
+    [Fact]
+    public async Task Old_customs_want_their_question_answered_and_the_building_they_belong_to()
+    {
+        var (client, player) = await factory.NewPlayerAsync();
+        var match = await client.CreateMatchAsync(new CreateMatchRequest { HouseBots = ["sitter"] }, Ct);
+        var http = Authorized(player);
+        var bell = $"/api/v1/matches/{match.MatchId}/traditions/bell";
+
+        Assert.Equal(HttpStatusCode.NotFound, (await http.PostAsJsonAsync($"/api/v1/matches/{match.MatchId}/traditions/streaking", new { }, Ct)).StatusCode);
+
+        var unanswered = await http.PostAsJsonAsync(bell, new { forWhomItTolls = "me" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, unanswered.StatusCode);
+        Assert.Equal("Ask not for whom the bell tolls.", (await unanswered.ErrorAsync()).Message);
+
+        var noTower = await http.PostAsJsonAsync(bell, new { forWhomItTolls = "Thee" }, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, noTower.StatusCode);
+        Assert.Equal("NO_BELL", (await noTower.ErrorAsync()).Code);
+
+        var homeless = await http.PostAsJsonAsync($"/api/v1/matches/{match.MatchId}/traditions/homecoming", new { whoAreWe = "badgers" }, Ct);
+        Assert.Equal("Nobody has anywhere to come home to.", (await homeless.ErrorAsync()).Message);
     }
 
     private HttpClient Authorized(RegisterPlayerResponse player)

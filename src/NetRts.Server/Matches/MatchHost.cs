@@ -930,6 +930,16 @@ public sealed class MatchHost
         _metrics.ServerBotFailed(kind);
     }
 
+    /// <summary>Keeps one of the old customs for this player (<see cref="GameSimulation.Keep"/>).</summary>
+    public TraditionResult KeepTradition(Guid playerId, Tradition tradition)
+    {
+        lock (_gate)
+        {
+            var slot = _sim?.SlotOf(playerId) ?? -1;
+            return slot < 0 ? TraditionResult.NotRunning : _sim!.Keep(slot, tradition);
+        }
+    }
+
     // The last tick of the serum for server-played bots that took it, by slot.
     private readonly Dictionary<int, int> _serverBotSerumUntil = [];
 
