@@ -8,3 +8,4 @@ apikey-*.txt
 shots/
 # Rendered videos from render.mjs
 out/
+node_modules
