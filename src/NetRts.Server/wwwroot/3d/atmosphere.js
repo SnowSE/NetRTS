@@ -125,7 +125,7 @@ function arc(a, b, t) {
  * mixed. Colors and numbers go straight across and the sun along an arc, except from dusk to night, where
  * the light changes hands (the glow in the west to the moon): the one fades out, then the other in.
  */
-function dayLook(p) {
+export function dayLook(p) {
   let i = 1;
   while (i < DAY_KEYS.length - 1 && p > DAY_KEYS[i][0]) i++;
   const [p0, a] = DAY_KEYS[i - 1], [p1, b] = DAY_KEYS[i];

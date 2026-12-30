@@ -12,7 +12,7 @@ const HQ = /\bCommandCenter\b/;
 /**
  * events: a match's play-by-play ({ tick, kind, message }), in any order; last: its final tick.
  * Returns { fights: [{ from, to, peak, kills, razed, heat, level }], outs: [{ tick, name }], razed: [{ tick, n }],
- * hqs: [{ tick, message }], firstKill, last }. A fight is a stretch where units and buildings fall much
+ * hqs: [{ tick, message, id }] (id: the building's), firstKill, last }. A fight is a stretch where units and buildings fall much
  * faster than the match's quiet pace; level (0 to 1) is how it compares with the fiercest one.
  */
 export function momentsOf(events, last) {
@@ -27,7 +27,7 @@ export function momentsOf(events, last) {
       if (!firstKill || ev.tick < firstKill.tick) firstKill = ev;
     } else if (ev.kind === 'BuildingDestroyed') {
       down[b]++;
-      if (HQ.test(ev.message)) hqs.push({ tick: ev.tick, message: String(ev.message) });
+      if (HQ.test(ev.message)) hqs.push({ tick: ev.tick, message: String(ev.message), id: ev.entityId ?? null });
     } else if (ev.kind === 'PlayerEliminated') {
       outs.push({ tick: ev.tick, name: String(ev.message ?? '').replace(OUT, '') });
     }

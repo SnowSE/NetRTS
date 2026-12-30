@@ -12,13 +12,13 @@ import { clamp } from './noise.js';
 import { loadText, saveText } from '../storage.js';
 import { Commentary, showCaption } from './commentary.js';
 import { Music } from './music.js';
-import { drawTowerShot } from './towers.js';
-import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
+import { drawTowerShot, showTowerRange, towerUnder } from './towers.js';
+import { towerShotsOf } from '../towershots.js';
 import { DAY, applyMood, moodLabel, nextMood, setupSky, updateLight } from './atmosphere.js';
 import { buildComposer, warmUp } from './post.js';
 import { FramePace, LEVELS, weakDevice } from './pace.js';
 import { UnitIcons } from './icons.js';
-import { teamOf, teamRGB } from './team.js';
+import { teamRGB } from './team.js';
 import { updateNameTags, updateWorkTags, declutter, landmarkTag } from './labels.js';
 import { TeamRings, HealthBars } from './unitmarks.js';
 import { directorSpot } from './director.js';
@@ -766,86 +766,14 @@ export class View3D {
     const hit = clientX == null || !this.map ? null : this.rig.groundAt(clientX, clientY);
     const x = hit ? Math.floor(hit.x) : -1, y = hit ? Math.floor(hit.z) : -1;
     const inside = hit && x >= 0 && y >= 0 && x < this.map.width && y < this.map.height;
-    this.showRange(clientX == null ? null : this.towerAt(clientX, clientY, inside ? { x, y } : null));
+    this.showRange(clientX == null ? null : towerUnder(this, clientX, clientY, inside ? { x, y } : null));
     if (!this.onHoverTile) return;
     if (!inside) { this.onHoverTile(null); return; }
     const r = this.renderer.domElement.getBoundingClientRect();
     this.onHoverTile({ x, y }, { x: clientX - r.left, y: clientY - r.top });
   }
 
-  /** The guard tower under the cursor: on the hovered tile, or whose tower is drawn under the cursor. */
-  towerAt(clientX, clientY, tile) {
-    const towers = (this.state?.buildings || []).filter((b) => b.type === 'GuardTower'
-      && (this.vision == null || b.owner === this.vision || this.visibleTo(b.x, b.y)));
-    const onTile = tile && towers.find((b) => b.x === tile.x && b.y === tile.y);
-    if (onTile) return onTile;
-    const r = this.renderer.domElement.getBoundingClientRect();
-    const v = new THREE.Vector3();
-    let best = null, bd = 28;
-    for (const b of towers) {
-      const h = this.models.building('GuardTower', b.owner).height * this.buildingScale;
-      for (const up of [0.3, 0.65, 0.95]) {
-        v.copy(this.ground(b.x + 0.5, b.y + 0.5)).setY(this.terrain.heightAt(b.x + 0.5, b.y + 0.5) + h * up).project(this.camera);
-        if (v.z > 1) continue;
-        const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - clientX, r.top + (1 - v.y) / 2 * r.height - clientY);
-        if (d < bd) { bd = d; best = b; }
-      }
-    }
-    return best;
-  }
-
-  /**
-   * Outline what a guard tower can hit: a square, since its reach counts diagonal steps like straight
-   * ones. Draped over the ground in the owner's color, faint, with a fainter wash inside.
-   */
-  showRange(b) {
-    if (this.range?.id === (b?.id ?? null)) return;
-    if (this.range) {
-      this.scene.remove(this.range.group);
-      this.range.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
-      this.range = null;
-    }
-    if (!b || !this.terrain) return;
-    const x0 = Math.max(0, b.x - TOWER_RANGE), z0 = Math.max(0, b.y - TOWER_RANGE);
-    const x1 = Math.min(this.map.width, b.x + TOWER_RANGE + 1), z1 = Math.min(this.map.height, b.y + TOWER_RANGE + 1);
-    const lift = 0.05;
-    const col = teamOf(b.owner);
-    const group = new THREE.Group();
-
-    // The wash: a grid of quads, four to a tile, following the ground.
-    const nx = (x1 - x0) * 4, nz = (z1 - z0) * 4;
-    const fill = new THREE.PlaneGeometry(x1 - x0, z1 - z0, nx, nz).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
-    const fp = fill.attributes.position;
-    for (let i = 0; i < fp.count; i++) fp.setY(i, this.terrain.heightAt(fp.getX(i), fp.getZ(i)) + lift);
-    group.add(new THREE.Mesh(fill, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.07, depthWrite: false })));
-
-    // The edge: a narrow ribbon around the square, inset so it sits inside the outermost tiles.
-    const w = 0.07, pts = [];
-    const side = (ax, az, bx, bz) => {
-      const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) * 4));
-      for (let i = 0; i < n; i++) pts.push([ax + (bx - ax) * i / n, az + (bz - az) * i / n]);
-    };
-    side(x0, z0, x1, z0); side(x1, z0, x1, z1); side(x1, z1, x0, z1); side(x0, z1, x0, z0);
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    const pos = [], idx = [];
-    for (const [px, pz] of pts) {
-      // Step the inner edge toward the center along both axes, so corners stay square.
-      const ix = px + Math.sign(cx - px) * w, iz = pz + Math.sign(cz - pz) * w;
-      pos.push(px, this.terrain.heightAt(px, pz) + lift + 0.01, pz, ix, this.terrain.heightAt(ix, iz) + lift + 0.01, iz);
-    }
-    for (let i = 0; i < pts.length; i++) {
-      const a = i * 2, c = ((i + 1) % pts.length) * 2;
-      idx.push(a, c, a + 1, a + 1, c, c + 1);
-    }
-    const edge = new THREE.BufferGeometry();
-    edge.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    edge.setIndex(idx);
-    group.add(new THREE.Mesh(edge, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide })));
-
-    group.children.forEach((m) => { m.renderOrder = 2; });
-    this.scene.add(group);
-    this.range = { id: b.id, group };
-  }
+  showRange(b) { showTowerRange(this, b); }   // what a guard tower can hit (towers.js)
 
   destroy() {
     this.alive = false;

@@ -95,7 +95,36 @@ as it goes over to one side, a slanted stump that burns and drops a last wall. T
 view has its own dark colors. Checked in screenshots at two ticks a second; the three new sounds
 (charge, floor, scaffold) were run but, like the collapse rumble, not heard.
 
+### Things to make a crowd say "wow" (2026-12-29 and 30)
+
+Five went in on the 29th, built in a hurry and checked in a browser afterward; the day after paid the
+hurry back.
+
+- **A match is a day.** Dawn at tick 0, noon through the middle, golden hour, dusk, night for the last
+  tenth; windows light as it darkens. `DAY` and `dayLook` in `3d/atmosphere.js`; the Light button holds
+  one time of day still. Between dusk and night the light changes hands (sunset glow to moon) and used
+  to go out on the way; it now dims to 40% with the sky's fill lifted, and a test walks the whole day.
+- **Battle scars.** Craters, the footprints of fallen buildings and dark patches where several units
+  died stay on the ground: `3d/scars.js`, 384 decals in one draw, the oldest fading as new ones come.
+- **Play of the game.** A replay watched to its end in 3D shows its biggest moment once more, slowly,
+  from a low circling camera (`matchhighlight.js`). The fiercest fight, else the last Command Center to
+  fall, and for that one the camera now stays on the building. The key or click that skips it does
+  nothing else (Space used to restart the replay as well).
+- **Broadcast mode** for a projector: B, the Broadcast button, or `?broadcast=1` (`matchbroadcast.js`).
+- **Music that follows the fight** (`3d/music.js`): three layers by how much fighting a tick has. Off
+  unless chosen in the Sound panel, because nobody has listened to it yet.
+
+Paid back: the Sound panel moved out of `spectate.js` (`matchsound.js`) and the tower range ring out of
+`3d/view.js` (`3d/towers.js`), which leaves both files smaller than before the five went in.
+`MatchShowTests` runs what these modules decide under node: the highlight's choice, the music's ear,
+the day's light, the scars' budget.
+
 ### Still open
+
+- **The music has not been heard by a person.** It runs, follows a fight and makes no errors; whether
+  it sounds good, and whether it should be on by default, is for someone with speakers.
+- **Play of the game** restores an orbit camera after fly or follow instead of the view the viewer had.
+- **Scars** were checked on open ground; not specifically on steep slopes or under tall grass.
 
 - **Cascaded or cached-static shadows: not built.** Redrawing the shadow map costs about 1 ms of GPU, and
   the map is already fitted to the shot each frame, so a cached copy of the still casters would be thrown

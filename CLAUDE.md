@@ -73,10 +73,13 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | Shade baked into a model's colors | `wwwroot/3d/shade.js` `bakeShade` | buildings, scenery, landmarks; units through `unitShade` in `3d/models.js` |
 | What a match leaves on the ground: worn paths and burned ground (a texture the ground and grass read), and scars that stay (craters, fallen buildings' footprints, where units died) | `wwwroot/3d/groundmarks.js` `GroundMarks` | the scars are decals in one instanced draw with a fixed budget, `3d/scars.js`; `effects.js` makes them (`scorch`, `collapse`, `death`) |
 | Trees, rocks and brush around and on the field; the lake | `wwwroot/3d/scenery.js`, `wwwroot/3d/water.js` | |
-| Sun, sky and time of day (`MOODS`) | `wwwroot/3d/atmosphere.js` | lights that fires and blasts cast are `3d/lights.js` |
+| Sun, sky and time of day (`MOODS`; `DAY`, the match's own day, `dayLook`) | `wwwroot/3d/atmosphere.js` | lights that fires and blasts cast are `3d/lights.js` |
 | The match page's minimap, replay-bar marks, graphs, end screen and intro | `wwwroot/matchminimap.js`, `matchreplaybar.js` + `matchmoments.js`, `matchseries.js` + `matchgraph.js`, `matchend.js` + `matchstory.js`, `matchintro.js` | `spectate.js` mounts them; their styles are `match.css` |
 | A page's own stylesheet (added once, awaited before the page shows) | `wwwroot/util.js` `pageStyles` | the match page, Block Bot's canvas, Stats, the Pick-up Game |
 | Clock, progress bar, building details | `wwwroot/matchui.js` | |
+| The match page's Sound panel (volumes, music that follows the fight, captions) | `wwwroot/matchsound.js` `soundPanel` | the settings themselves are `3d/audio.js` |
+| The play of the game (a replay's biggest moment once more before the end screen) | `wwwroot/matchhighlight.js` | which moment: `playOf`, from `matchmoments.js`; `spectate.js` `showHighlight` starts it |
+| Guard tower fire, and the range square for the tower under the cursor | `wwwroot/3d/towers.js` | which shots, and the reach: `wwwroot/towershots.js` |
 | Broadcast mode for a projector (name cards, who's-winning bar, clock, captions as lower thirds; B or `?broadcast=1`) | `wwwroot/matchbroadcast.js` `matchBroadcast` | `spectate.js` mounts it; styles are `.is-broadcast` in `match.css` |
 | Block Bot rule editing (sessions, saving, limits, moves, undo/redo) | `wwwroot/blocks/editor-core.js` `EditorCore` | the styles extend it: cards `rule-editor.js`, drag-and-drop `block-editor.js`, and the cockpit's phone Rules tab `phone-editor.js`, picked in `editors.js` |
 | Block Bot block words, inputs and choices | `wwwroot/blocks/editor-parts.js` | both editor styles draw from it |
