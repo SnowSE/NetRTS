@@ -13,7 +13,7 @@ import { loadText, saveText } from '../storage.js';
 import { Commentary, showCaption } from './commentary.js';
 import { drawTowerShot } from './towers.js';
 import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
-import { applyMood, moodFor, setupSky, updateLight } from './atmosphere.js';
+import { DAY, applyMood, moodLabel, nextMood, setupSky, updateLight } from './atmosphere.js';
 import { buildComposer, warmUp } from './post.js';
 import { FramePace, LEVELS, weakDevice } from './pace.js';
 import { UnitIcons } from './icons.js';
@@ -159,8 +159,7 @@ export class View3D {
     this.scene.add(this.terrain.group);
     const span = Math.max(map.width, map.height);
     this.scene.fog.near = span * 1.3;
-    applyMood(this, this.fixedMood ?? moodFor(this.terrain.seed));
-    this.scene.fog.far = span * this.mood.fogFar;
+    applyMood(this, this.fixedMood ?? DAY);
     this.effects?.dispose();
     this.effects = new Effects(this.scene, this.terrain);
     this.effects.setLight(this.mood);
@@ -240,6 +239,7 @@ export class View3D {
   }
 
   /** The next level along (Auto → Low → Medium → High → Ultra → Auto), remembered like setQuality. */
+  cycleMood() { applyMood(this, this.fixedMood = nextMood(this)); return moodLabel(this); }   // the light button: the match day, or one time of day held still
   cycleQuality() {
     const order = Object.keys(LEVELS);
     this.setQuality(order[(order.indexOf(this.pace.level) + 1) % order.length]);
