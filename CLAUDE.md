@@ -70,6 +70,7 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | Smoke, fire, sparks (the particle pool and its sprites) | `wwwroot/3d/particles.js` | `3d/effects.js` composes them into explosions, hits and fires |
 | The ground's surface (grass, earth and rock pictures, the ground shader) | `wwwroot/3d/surface.js` | `3d/terrain.js` builds the mesh; marks on it are `3d/groundmarks.js` |
 | Shade baked into a model's colors | `wwwroot/3d/shade.js` `bakeShade` | buildings, scenery, landmarks; units through `unitShade` in `3d/models.js` |
+| What a match leaves on the ground: worn paths and burned ground (a texture the ground and grass read), and scars that stay (craters, fallen buildings' footprints, where units died) | `wwwroot/3d/groundmarks.js` `GroundMarks` | the scars are decals in one instanced draw with a fixed budget, `3d/scars.js`; `effects.js` makes them (`scorch`, `collapse`, `death`) |
 | Trees, rocks and brush around and on the field; the lake | `wwwroot/3d/scenery.js`, `wwwroot/3d/water.js` | |
 | Sun, sky and time of day (`MOODS`) | `wwwroot/3d/atmosphere.js` | lights that fires and blasts cast are `3d/lights.js` |
 | The match page's minimap, replay-bar marks, graphs, end screen and intro | `wwwroot/matchminimap.js`, `matchreplaybar.js` + `matchmoments.js`, `matchseries.js` + `matchgraph.js`, `matchend.js` + `matchstory.js`, `matchintro.js` | `spectate.js` mounts them; their styles are `match.css` |
