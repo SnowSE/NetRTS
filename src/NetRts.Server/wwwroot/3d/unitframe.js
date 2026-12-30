@@ -367,7 +367,7 @@ export function updateUnits(view, now, dt) {
     } else {
       a.arm += (armGoal - a.arm) * k;
       a.walk += dt * rate;
-      view.unitLayer(def).push(m, team, flash, NO_CUT, limbs(a.walk, a.leg, a.arm), draw);
+      view.unitLayer(def).push(m, team, flash, NO_CUT, limbs(vehicle ? 0 : a.walk, a.leg, a.arm), draw);
     }
     if (serum) L.shield.push(m, team, flash);
     if (carrying) {

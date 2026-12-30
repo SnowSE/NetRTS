@@ -21,6 +21,14 @@ const POSE = `
         // Swing limbs about the hip or shoulder: iWalk = (phase, leg swing, arm swing). A negative arm
         // swing raises both arms together, up to that many radians (a pickaxe, hammer or sword chop).
         float kind = abs(limb.x);
+        // Standing still (no stride, arms down), a unit breathes and now and then shifts its weight from
+        // one foot to the other. iWalk.x keeps running at rest and starts at the unit's id, so no two
+        // keep time; a building's is 0, and every term here is a sine of it, so buildings stay put.
+        float poseStill = (1.0 - smoothstep(0.0, 0.2, abs(iWalk.y))) * (1.0 - smoothstep(0.1, 0.3, abs(iWalk.z)));
+        float poseBreath = sin(iWalk.x * 0.4) * poseStill;
+        float poseShift = clamp(sin(iWalk.x * 0.13 + sin(iWalk.x * 0.05) * 2.0) * 2.5, -1.0, 1.0) * poseStill;
+        // Chopping or hacking (both arms overhead): how far the blow is wound up, 0 to 1.
+        float poseWind = iWalk.z < -1.8 ? sin(iWalk.x) * 0.5 + 0.5 : 0.0;
         if (kind > 6.5) {
           // Siege engines. The trebuchet's arm (7) and the stone in its sling (9) turn about the axle,
           // whose height is limb.y, by iDraw.x radians; iDraw.y = 1 while the stone is away. The Snow
@@ -57,8 +65,10 @@ const POSE = `
             float up = sin(iWalk.x) * 0.5 + 0.5;
             ang = up * iWalk.z;
             bend = -0.55 * up * smoothstep(1.5, 2.1, -iWalk.z);   // overhead, not an archer's level aim
+            // An archer's string arm folds at the elbow as the string comes back to the cheek.
+            if (iWalk.z > -1.8 && side < 0.0) bend -= 1.7 * iDraw.y * up;
           } else if (isArm) {
-            ang = -swing * iWalk.z;
+            ang = -swing * iWalk.z + sin(iWalk.x * 0.4 + side) * 0.06 * poseStill;   // at rest the arms drift with the breath
             bend = -iWalk.z * (0.5 + 0.9 * max(0.0, swing)) - 0.12;
           } else {
             ang = swing * iWalk.y;
@@ -79,10 +89,23 @@ const POSE = `
           transformed = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c) + hinge;
         }
         // The shoulders turn against the hips as a walker strides, and the arms go with them.
-        if (kind < 6.5 && iWalk.y != 0.0) {
-          float twist = sin(iWalk.x) * iWalk.y * 0.32 * smoothstep(0.13, 0.3, position.y);
+        // The hips turn a little the other way, the feet not at all. Winding up a blow turns the weapon
+        // shoulder back and leans the body away; the blow brings both through.
+        if (kind < 6.5 && (iWalk.y != 0.0 || poseWind > 0.0)) {
+          float upper = smoothstep(0.13, 0.3, position.y);
+          float hips = smoothstep(0.03, 0.12, position.y) * (1.0 - smoothstep(0.12, 0.2, position.y));
+          float twist = sin(iWalk.x) * iWalk.y * 0.32 * (upper - 0.3 * hips) + poseWind * 0.3 * upper;
+          transformed.z -= (poseWind - 0.35) * 0.22 * max(0.0, transformed.y - 0.14) * step(0.001, poseWind);
           float ct = cos(twist), st = sin(twist);
           transformed.xz = vec2(transformed.x * ct + transformed.z * st, transformed.z * ct - transformed.x * st);
+        }
+        if (kind < 6.5) {
+          // Weight onto one foot (the feet stay planted), and the chest filling as it breathes.
+          transformed.x += poseShift * 0.014 * smoothstep(0.0, 0.3, position.y);
+          transformed.y -= abs(poseShift) * 0.004 * smoothstep(0.1, 0.3, position.y);
+          float chest = smoothstep(0.16, 0.26, position.y) * (1.0 - smoothstep(0.3, 0.36, position.y));
+          transformed.z *= 1.0 + poseBreath * 0.05 * chest;
+          transformed.y += poseBreath * 0.004 * smoothstep(0.2, 0.3, position.y);
         }`;
 
 /**
