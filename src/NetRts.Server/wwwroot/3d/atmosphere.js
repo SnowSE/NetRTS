@@ -98,22 +98,119 @@ export function moodFor(seed) {
   return order[((seed % order.length) + order.length) % order.length];
 }
 
+/** The match day: not a look of its own but the others in turn, by how far through its ticks the match is. */
+export const DAY = 'day';
+/** What a viewer can pick, in the order the light button steps through. */
+export const MOOD_CHOICES = [[DAY, 'Match day'], ['morning', 'Morning'], ['noon', 'Noon'], ['golden', 'Golden hour'], ['overcast', 'Overcast'], ['dusk', 'Dusk'], ['night', 'Night']];
+
+// Dawn is dusk's light from the east. Then the day: [how far through the match, the look by then].
+const DAWN = { ...MOODS.dusk, sun: sunFrom(14, 100), skySun: sunFrom(2, 100), glow: 1.8, windows: 1.4, stars: 0.2 };
+const DAY_KEYS = [[0, DAWN], [0.1, MOODS.morning], [0.3, MOODS.noon], [0.5, MOODS.noon], [0.66, MOODS.golden], [0.78, MOODS.dusk], [0.9, MOODS.night], [1, MOODS.night]];
+const SUN_STEP = THREE.MathUtils.degToRad(0.5);   // the sun (and the shadow map squared up to it) moves when it is this far behind
+const LOOK_STEP = 0.0004;                         // of a match: the colors move this often (2500 steps, none of them seen)
+const ENV_STEP = 0.02;                            // of a match: the light off the sky is taken again this often (it is a render of its own)
+const SEEK = 0.05;                                // of a match: a jump this big is a seek, and the sky goes straight there
+
+const num = (a, b, t, none) => THREE.MathUtils.lerp(a ?? none, b ?? none, t);
+const hue = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+const each = (a, b, t) => Object.fromEntries(Object.keys(a).map((k) => [k, Array.isArray(a[k]) ? a[k].map((v, i) => num(v, b[k][i], t)) : num(a[k], b[k], t)]));
+function arc(a, b, t) {
+  const angle = a.angleTo(b), s = Math.sin(angle);
+  if (s < 1e-4) return a.clone();
+  return a.clone().multiplyScalar(Math.sin((1 - t) * angle) / s).addScaledVector(b, Math.sin(t * angle) / s);
+}
+
+/**
+ * The look `p` of the way through a match day (0 dawn, 1 the end, at night): the two looks either side,
+ * mixed. Colors and numbers go straight across and the sun along an arc, except from dusk to night, where
+ * the light changes hands (the glow in the west to the moon): the one fades out, then the other in.
+ */
+function dayLook(p) {
+  let i = 1;
+  while (i < DAY_KEYS.length - 1 && p > DAY_KEYS[i][0]) i++;
+  const [p0, a] = DAY_KEYS[i - 1], [p1, b] = DAY_KEYS[i];
+  const t = clamp((p - p0) / (p1 - p0), 0, 1);
+  const hands = a !== b && a.skySun && b.skySun ? Math.abs(1 - 2 * t) : 1;   // both after sunset: two lights, not one moving
+  return {
+    sun: hands < 1 ? (t < 0.5 ? a.sun : b.sun) : arc(a.sun, b.sun, t),
+    skySun: arc(a.skySun ?? a.sun, b.skySun ?? b.sun, t),
+    sunColor: hue(a.sunColor, b.sunColor, t), sunI: num(a.sunI, b.sunI, t) * hands, shadow: num(a.shadow, b.shadow, t) * hands,
+    sky: each(a.sky, b.sky, t), grade: each(a.grade, b.grade, t),
+    hemi: [hue(a.hemi[0], b.hemi[0], t), hue(a.hemi[1], b.hemi[1], t), num(a.hemi[2], b.hemi[2], t)],
+    env: num(a.env, b.env, t), exposure: num(a.exposure, b.exposure, t), fog: hue(a.fog, b.fog, t), fogFar: num(a.fogFar, b.fogFar, t),
+    glow: num(a.glow, b.glow, t, 1), windows: num(a.windows, b.windows, t, 0), stars: num(a.stars, b.stars, t, 0),
+    skyTint: hue(a.skyTint ?? '#ffffff', b.skyTint ?? '#ffffff', t), water: num(a.water, b.water, t, 1),
+  };
+}
+
+/** How far through its day the match is: by its ticks, so a replay sought to a tick has that tick's sky. */
+const dayAt = (view) => clamp((view.state?.tick ?? 0) / (view.state?.maxTicks || view.maxTicks || 1800), 0, 1);
+
 /**
  * Light the view's scene for `name`: the sky dome and the image-based light taken from it, the sun and
  * its shadows, the fill light, the haze and the exposure. The grade pass picks the mood up from
- * view.mood (setGrade).
+ * view.mood (setGrade). DAY is the match day, which updateLight then keeps moving; any other holds still.
  */
 export function applyMood(view, name) {
-  const mood = MOODS[name] ?? MOODS.noon;
+  view.moodName = name === DAY || MOODS[name] ? name : 'noon';
+  view.dayP = view.moodName === DAY ? dayAt(view) : null;
+  view.sunDir = null;
+  view.envP = null;
+  light(view, view.dayP == null ? MOODS[view.moodName] : dayLook(view.dayP));
+}
+
+/** The next of MOOD_CHOICES after the view's; its name for a button is moodLabel. */
+export const nextMood = (view) => MOOD_CHOICES[(MOOD_CHOICES.findIndex(([k]) => k === view.moodName) + 1) % MOOD_CHOICES.length][0];
+export const moodLabel = (view) => MOOD_CHOICES.find(([k]) => k === view.moodName)?.[1] ?? '';
+
+/** Once a frame on a match day: ease toward the tick's time of day (never a step), and relight when it has moved enough to see. */
+function dayStep(view, dt) {
+  const to = dayAt(view), gap = to - view.dayP;
+  view.dayP = Math.abs(gap) > SEEK ? to : view.dayP + gap * (1 - Math.exp(-dt * 1.5));
+  if (Math.abs(view.dayP - view.dayLit) >= LOOK_STEP) light(view, dayLook(view.dayP));
+}
+
+/**
+ * Put a look on the scene. The cheap parts (colors, strengths, the sky's own shader) every time; the sun's
+ * direction, which the shadow map is squared up to, only when it has moved SUN_STEP; the light off the sky
+ * only every ENV_STEP of a day.
+ */
+function light(view, mood) {
   view.mood = mood;
-  view.moodName = MOODS[name] ? name : 'noon';
-  view.sunDir = mood.sun.clone();
+  view.dayLit = view.dayP;
   const u = view.sky.material.uniforms;
   for (const [k, v] of Object.entries(mood.sky)) u[k].value = v;
   u.sunPosition.value.copy(mood.skySun ?? mood.sun);
   u.uTint.value.set(mood.skyTint ?? '#ffffff');
+  if (!view.sunDir || view.sunDir.angleTo(mood.sun) > SUN_STEP) {
+    view.sunDir = mood.sun.clone();
+    view.shadowAxes = null;   // the shadow map is squared up to the field again for this sun (updateSun)
+  }
+  if (view.envP == null || Math.abs(view.dayP - view.envP) > ENV_STEP) {
+    view.envP = view.dayP ?? 0;
+    skyLight(view);
+  }
+  view.scene.environmentIntensity = mood.env;
+  view.sun.color.set(mood.sunColor);
+  view.sun.intensity = mood.sunI;
+  view.sun.shadow.intensity = mood.shadow;
+  view.hemi.color.set(mood.hemi[0]);
+  view.hemi.groundColor.set(mood.hemi[1]);
+  view.hemi.intensity = mood.hemi[2];
+  view.scene.fog.color.set(mood.fog);
+  if (view.map) view.scene.fog.far = Math.max(view.map.width, view.map.height) * mood.fogFar;
+  view.renderer.toneMappingExposure = mood.exposure;
+  if (view.terrain) view.terrain.uniforms.uWater.value = mood.water ?? 1;
+  view.effects?.setLight(mood);
+  if (view.gradePass) setGrade(view.gradePass, mood);
+  GLOW.value = GLOW.day * (mood.glow ?? 1);
+  view.stars.visible = (mood.stars ?? 0) > 0.01;
+  view.stars.material.uniforms.uBright.value = mood.stars ?? 0;
+}
 
-  // Image-based lighting from the same sky, so every surface picks up its color.
+/** Image-based lighting from the sky as it is now, so every surface picks up its color. */
+function skyLight(view) {
+  const u = view.sky.material.uniforms;
   const pmrem = new THREE.PMREMGenerator(view.renderer);
   const envScene = new THREE.Scene();
   const envSky = new Sky();
@@ -123,25 +220,8 @@ export function applyMood(view, name) {
   view.envRT?.dispose();
   view.envRT = pmrem.fromScene(envScene, 0, 0.1, 200);
   view.scene.environment = view.envRT.texture;
-  view.scene.environmentIntensity = mood.env;
   pmrem.dispose();
   envSky.material.dispose();
-
-  view.sun.color.set(mood.sunColor);
-  view.sun.intensity = mood.sunI;
-  view.sun.shadow.intensity = mood.shadow;
-  view.hemi.color.set(mood.hemi[0]);
-  view.hemi.groundColor.set(mood.hemi[1]);
-  view.hemi.intensity = mood.hemi[2];
-  view.scene.fog.color.set(mood.fog);
-  view.renderer.toneMappingExposure = mood.exposure;
-  if (view.terrain) view.terrain.uniforms.uWater.value = mood.water ?? 1;
-  view.effects?.setLight(mood);
-  if (view.gradePass) setGrade(view.gradePass, mood);
-  GLOW.value = GLOW.day * (mood.glow ?? 1);
-  view.stars.visible = !!mood.stars;
-  view.stars.material.uniforms.uBright.value = mood.stars ?? 0;
-  view.shadowAxes = null;   // the shadow map is squared up to the field again for this sun (updateSun)
 }
 
 /** Copy a mood's grade into the grade pass's uniforms. */
@@ -371,11 +451,12 @@ const FAR_SHADOWS = 50;        // tiles from the camera: past this, shadows are 
  * frame, every other frame is as good.
  */
 export function updateLight(view, dt, gameDt) {
+  if (view.dayP != null) dayStep(view, dt);
   const dist = updateSun(view);
   view.shadowAt = (view.shadowAt ?? 0) + 1;
   const every = view.manual ? 1 : Math.max(view.pace.settings.shadowEvery, dist > FAR_SHADOWS ? 2 : 1);   // a caller drawing its own frames gets fresh shadows in each
   if (view.shadowAt % every === 0) view.renderer.shadowMap.needsUpdate = true;
   view.stars.material.uniforms.uPixel.value = view.renderer.getPixelRatio();
-  if (view.mood.windows && view.terrain) windowLights(view);
+  if (view.mood.windows > 0.05 && view.terrain) windowLights(view);
   view.lights.update(dt, gameDt, view.camera);
 }

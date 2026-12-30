@@ -61,6 +61,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
             <button type="button" id="fly" aria-pressed="false" title="Free flight: mouse to look, WASD to move, E/Q up and down, Shift for speed, Esc to land" hidden>Fly</button>
             <button type="button" id="grid3d" aria-pressed="false" title="Show the tile grid" hidden>Grid</button>
             <button type="button" id="quality3d" title="Graphics quality" hidden>Quality</button>
+            <button type="button" id="light3d" title="Time of day: the match's own day, or one held still" hidden>Light: Match day</button>
             <button type="button" id="sound3d" aria-expanded="false" aria-controls="sound-panel" title="Music, sound effects and voices" hidden>Sound</button>
             <span class="zoom-level" id="zoom-level" aria-live="polite">1×</span>
             <button type="button" id="key" aria-expanded="false" aria-controls="map-legend" title="What the map's symbols mean">Key</button>
@@ -431,7 +432,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
     // The director's cut: full screen, the panels make way for the film and a line of scores (styles.css).
     if (frame.classList.toggle('is-cinema', is3d && view3d?.mode === 'director') !== cinema) { cinema = !cinema; renderPlayers(true); }
     keyBtn.hidden = is3d;
-    for (const b of [flyBtn, gridBtn, qualityBtn, soundBtn]) b.hidden = !is3d;
+    for (const b of [flyBtn, gridBtn, qualityBtn, $('light3d'), soundBtn]) b.hidden = !is3d;
     if (!is3d) showSoundPanel(false);
     for (const id of ['zoom-in', 'zoom-out', 'zoom-fit', 'follow']) $(id).hidden = false;
     $('map-help').hidden = is3d;
@@ -570,6 +571,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
   scope.on(document, 'keydown', onDocDown);
   flyBtn.addEventListener('click', () => view3d?.setMode(view3d.mode === 'fly' ? 'orbit' : 'fly'));
   gridBtn.addEventListener('click', () => { view3d?.setGrid(!view3d.grid); render3dControls(); });
+  $('light3d').addEventListener('click', (e) => { if (view3d) e.currentTarget.textContent = `Light: ${view3d.cycleMood()}`; });
   qualityBtn.addEventListener('click', () => {
     if (!view3d) return;
     view3d.cycleQuality();
