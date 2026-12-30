@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/1rjdamOnF88"><img src="src/NetRts.Server/wwwroot/images/trailer-poster.jpg" width="640" alt="Badger Brawl: the trailer. Blue and orange badgers fight at the foot of a red-brick clock tower."></a><br>
-  <a href="https://youtu.be/1rjdamOnF88"><strong>▶ Watch the trailer</strong></a> <sub>· 0:30</sub><br>
-  <sub><a href="https://youtu.be/fEmnpiJ4BnE">Watch the longer introduction</a> · 2:00, on YouTube</sub>
+  <a href="https://youtu.be/9-caDmpgQH0"><img src="src/NetRts.Server/wwwroot/images/trailer-poster.jpg" width="640" alt="Badger Brawl: the trailer. Blue and orange badgers fight at the foot of a red-brick clock tower."></a><br>
+  <a href="https://youtu.be/9-caDmpgQH0"><strong>▶ Watch the trailer</strong></a> <sub>· 0:36</sub><br>
+  <sub><a href="https://youtu.be/fEmnpiJ4BnE">Watch the longer introduction</a> · 2:07, on YouTube</sub>
 </p>
 
 **Badger Brawl is a real-time strategy game where nobody touches a mouse.** You write a program,

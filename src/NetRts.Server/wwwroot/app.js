@@ -234,14 +234,14 @@ function mountHome(root) {
           <button type="button" class="promo-play" id="promo-play">
             <img src="/images/trailer-poster.jpg" alt="" width="1280" height="720">
             <span class="promo-icon" aria-hidden="true"></span>
-            <span class="promo-label">${say('Watch the trailer', 'Watch the trailer')} <span class="muted">· 0:30</span></span>
+            <span class="promo-label">${say('Watch the trailer', 'Watch the trailer')} <span class="muted">· 0:36</span></span>
           </button>
         </div>
         <p class="promo-more small muted">${say(`Programs gather ore, raise barracks and send soldiers across the map, one tick at a time.`,
           `Badger workers dig for grubs, move into the Suites at Academy Square, study Organic Chemistry and Code Review
           in the GRSC Makerspace, and march across the Sanpete Valley at a rival's Noyes Building. It runs on NetRTS
           ("Net R-T-S"), a Network Real-Time Strategy engine.`)}
-          <a href="https://youtu.be/fEmnpiJ4BnE" target="_blank" rel="noopener">Watch the longer introduction</a> · 2:00, on YouTube</p>
+          <a href="https://youtu.be/fEmnpiJ4BnE" target="_blank" rel="noopener">Watch the longer introduction</a> · 2:07, on YouTube</p>
       </div>
     </div>
 
@@ -510,7 +510,7 @@ Authorization: Bearer &lt;apiKey&gt;
   // The trailer is a still until it's played: YouTube (and its channel banner) only loads on click.
   $('promo-play').addEventListener('click', (e) => {
     const frame = document.createElement('iframe');
-    frame.src = 'https://www.youtube-nocookie.com/embed/1rjdamOnF88?autoplay=1&rel=0';
+    frame.src = 'https://www.youtube-nocookie.com/embed/9-caDmpgQH0?autoplay=1&rel=0';
     frame.title = say('NetRTS in action', 'Badger Brawl: the trailer');
     frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
     frame.referrerPolicy = 'strict-origin-when-cross-origin';
