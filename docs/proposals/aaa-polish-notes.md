@@ -132,6 +132,17 @@ Two more went in on the 30th:
   lit and a pizza box outside; coffee steams from Housing in the last hundred ticks; the Fairview mammoth
   turns its skull toward the fighting and Moroni's turkeys bolt from a blast nearby.
 
+And later on the 30th:
+
+- **The director sits farther back.** Follow the brawl and Broadcast framed a fight so tightly that the
+  army walking up to it was off screen. The camera is now about 45% farther away at every size of fight
+  (`director` in `3d/camera.js`: `near` 6.3, `far` 17, `spread` 1.75). The 2D map's follow zoom (3×) is
+  as it was.
+- **Units at rest** breathe and shift their weight, the body turns into a blow, and an archer's string
+  arm folds at the elbow (`POSE` in `3d/material.js`). It ran on its own branch for a day. In a browser
+  every shader compiles on High and Low and a worker asleep on the ground still lies flat, but the idle
+  motion is under a pixel at an ordinary zoom: whether it reads as alive is for someone watching it move.
+
 ### Still open
 
 - **The two new sounds (the long cry, the turkeys) have not been heard** either.
