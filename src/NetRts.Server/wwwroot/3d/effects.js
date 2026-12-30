@@ -126,6 +126,7 @@ export class Effects {
   /** A unit falls: a burst in its team color and a cloud of dust. */
   death(p, teamRGB) {
     this.onSound?.('death', p);
+    this.terrain.marks.fallen(p.x, p.z);
     for (let i = 0; i < 14; i++) {
       this.glow.emit(p.x, p.y + 0.2, p.z, rand(-1.2, 1.2), rand(0.5, 2.2), rand(-1.2, 1.2),
         { life: rand(0.3, 0.6), size: rand(0.04, 0.08), color: teamRGB, gravity: 5, drag: 1.5 });
@@ -249,7 +250,10 @@ export class Effects {
   }
 
   /** The sound of a building coming down, once as it starts to fall. */
-  collapse(p) { this.onSound?.('collapse', p); }
+  collapse(p, width = 0, yaw = 0) {
+    this.onSound?.('collapse', p);
+    if (width > 0) this.terrain.marks.footprint(p.x, p.z, width, yaw);
+  }
 
   /**
    * A building giving way (buildingframe.js brings it down): pieces of it, from a box `width` across and
@@ -280,7 +284,10 @@ export class Effects {
   }
 
   /** Burned ground, kept for the rest of the match (groundmarks.js). */
-  scorch(p, r) { this.terrain.marks.scorch(p.x, p.z, r * 0.85); }
+  scorch(p, r) {
+    this.terrain.marks.scorch(p.x, p.z, r * 0.85);
+    if (r >= 0.3) this.terrain.marks.crater(p.x, p.z, r * 1.5);   // a shell or an explosion, not a spark
+  }
 
   // ---------------------------------------------------------------- projectiles
 

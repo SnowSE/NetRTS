@@ -3,9 +3,11 @@
 // the map, four texels to a tile, that the ground and the grass read (terrain.js, grass.js), so a match's
 // history shows on the field: the roads between bases, the worn yards around mines, the burned ground
 // where a base fell. A third mark is there from the start and stays: the yard around each base, worn bare
-// before the match began.
+// before the match began. Over the texture lie the scars (scars.js): craters, the burnt footprints of fallen
+// buildings and the stained ground where units died, drawn as decals.
 import * as THREE from 'three';
 import { hash2, noise2 } from './noise.js';
+import { Scars, CRATER, FOOTPRINT } from './scars.js';
 
 const RES = 4;              // texels per tile
 const UPLOAD_EVERY = 0.2;   // seconds between texture uploads
@@ -27,7 +29,23 @@ export class GroundMarks {
     this.texture.needsUpdate = true;
     this.dirty = false;
     this.since = 0;
+    this.scars = null;
   }
+
+  /** The scars' mesh, for the terrain to add: uniforms are the terrain's, heightAt the ground's height. */
+  layScars(uniforms, heightAt) {
+    this.scars = new Scars(this.W, this.H, uniforms, heightAt);
+    return this.scars.mesh;
+  }
+
+  /** A shell or a blast landed at (x, z): a crater r tiles from middle to edge. */
+  crater(x, z, r) { this.scars?.add(CRATER, x, z, r, x * 12.9 + z * 78.2); }
+
+  /** A building `width` tiles across, turned by yaw, fell at (x, z). */
+  footprint(x, z, width, yaw = 0) { this.scars?.add(FOOTPRINT, x, z, width * 0.78, -yaw); }
+
+  /** A unit died at (x, z). */
+  fallen(x, z) { this.scars?.fallen(x, z); }
 
   /** A unit moved from (x0, z0) to (x1, z1) this frame (world units = tiles); weight: a cart counts more than a scout. */
   walk(x0, z0, x1, z1, weight, dt) {
@@ -112,6 +130,7 @@ export class GroundMarks {
   clear() {
     this.wear.fill(0);
     this.burn.fill(0);
+    this.scars?.clear();
     this.dirty = true;
     this.since = UPLOAD_EVERY;
   }

@@ -64,6 +64,7 @@ export class Terrain {
     this.lake = new Lake(this.W, this.H, this.seed, (x, z) => this.heightAt(x, z));
     for (const p of map.startPositions || []) this.marks.wearYard(p.x + 0.5, p.y + 0.5, 3.4, this.seed);
     this.buildGround();
+    this.group.add(this.marks.layScars(this.uniforms, (x, z) => this.heightAt(x, z)));
     this.buildScenery();
     this.grass = new Grass(this);
     this.group.add(this.grass.group);
