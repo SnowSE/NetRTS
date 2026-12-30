@@ -9,3 +9,5 @@ shots/
 # Rendered videos from render.mjs
 out/
 node_modules
+# Raw recordings (record.mjs, bots/rec-bot.mjs); compact.mjs turns them into the data/*.js the page loads
+data/*.json

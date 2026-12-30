@@ -102,9 +102,12 @@ function map2d(match, tick, { zoom = 1, cx, cy, vision = null, alpha = 1, tilt =
   mv.T = Math.max(2, Math.floor(Math.min(1920 / W, 1080 / H)));
   mv.terrainCache = null;
   const k = Math.max(0, Math.min(fr.length - 2, Math.floor(tick)));
+  // The flat map is a still backdrop here, drawn from a tick and not a clock: no shells or tower fire on it.
+  const still = (f) => ({ ...f, shells: [], towerShots: [] });
   mv.state = null;
-  mv.setState(fr[k]);
-  mv.setState(fr[k + 1]);
+  mv.setState(still(fr[k]));
+  mv.setState(still(fr[k + 1]));
+  mv.blasts = [];
   for (const a of mv.anim.values()) { a.t0 = 0; a.dur = 1; }
   const cover = Math.max(1, 1920 / (W * mv.T), 1080 / (H * mv.T));
   mv.zoom = zoom * cover;
@@ -191,10 +194,10 @@ const DECIDE_CODE = [
   '}',
 ];
 
-// Matches used in the story (Frank is slot 0, orange; the Honey Badger is slot 1, blue).
+// Matches used in the story (Frank is slot 0, orange; the Grub Hoarder, the house economist, is slot 1, blue).
 const BEFORE = M.before, AFTER = M.after, FIXED = M.fixed, DUEL = M.duel, FOUR = M.four, RING = M.ring16;
-const SCOUT = 93;
-const myIds = (match, tick) => unitsOf(match, tick, (u) => u.owner === 0).map((u) => u.id);
+const SPOTTED = 104;                 // the first enemy Frank's soldiers see, out by the other base
+const WAVE = [92, 95, 98, 99, 100];  // Frank's first five soldiers
 const HQ0 = 65; // Frank's HQ id in the story matches
 
 // ---------- scene library: each returns {dur, render(t)} where t is local seconds
@@ -226,14 +229,14 @@ function sceneColdType(lines, { dur, start, perLine = 1.3, gap = 0.35, prompt = 
 }
 
 /** 3D shot with a camera function, optional tags and a caption. */
-function shot3d({ dur, match, tick, cam, tags = () => [], caption = null, bars = 0, highlight = null, bloom }) {
+function shot3d({ dur, match, tick, cam, tags = () => [], caption = null, bars = 0, highlight = null, bloom, vision = () => null }) {
   return {
     dur,
     render(t) {
       show2d(false); show3d(true);
       const u = t / dur;
       const tk = tick(u, t);
-      b3.render({ match, tick: tk, cam: cam(u, tk, t), tags: tags(tk, u, t), highlight: highlight?.(tk), bloom });
+      b3.render({ match, tick: tk, cam: cam(u, tk, t), tags: tags(tk, u, t), highlight: highlight?.(tk), bloom, vision: vision(u) });
       ui.innerHTML = caption ? caption(t, u, tk) : '';
       barsT.style.height = barsB.style.height = `${bars}px`;
     },
@@ -377,17 +380,17 @@ function endCard({ dur }) {
 
 // ---------- shots built from the recordings
 
-/** The hero shots: a two-team clash mid-valley (duel) and a 40-badger siege (four-player match). */
-const clashShot = (dur, caption, from = 252, to = 272, deg0 = 200, deg1 = 250) => shot3d({
+/** The hero shots: a two-team clash at a base's edge (duel) and a four-team siege under the bell towers (four-player match). */
+const clashShot = (dur, caption, from = 258, to = 275, deg0 = 200, deg1 = 250) => shot3d({
   dur, match: DUEL, tick: (u) => lerp(from, to, u),
-  cam: (u) => { const e = eIO(u); return { ...orbit(50.5, 49.5, lerp(13, 8.5, e), lerp(7.5, 4.2, e), lerp(deg0, deg1, e), 0.5), fov: 40 }; },
-  tags: (tk, u) => unitsOf(DUEL, from + 4, (x) => x.type !== 'Worker' && Math.hypot(x.x - 50, x.y - 49) < 4).slice(0, 2).map((x) => ({ id: x.id, alpha: prog(u, 0.25, 0.4) })),
+  cam: (u) => { const e = eIO(u); return { ...orbit(49.5, 48.5, lerp(13, 8.5, e), lerp(7.5, 4.2, e), lerp(deg0, deg1, e), 0.5), fov: 40 }; },
+  tags: (tk, u) => [124, 125].map((id) => ({ id, alpha: prog(u, 0.25, 0.4) })),
   caption,
 });
 const siegeShot = (dur, caption, from = 440, to = 470) => shot3d({
   dur, match: FOUR, tick: (u) => lerp(from, to, u),
-  cam: (u) => { const e = eIO(u); return { ...orbit(55, 9, lerp(22, 11, e), lerp(14, 5, e), lerp(250, 205, e), 0.5), fov: lerp(34, 42, e) }; },
-  tags: (tk, u) => [{ id: 77, kind: 'building', alpha: prog(u, 0.5, 0.65) }],
+  cam: (u) => { const e = eIO(u); return { ...orbit(14.5, 15.5, lerp(22, 11, e), lerp(14, 5, e), lerp(250, 205, e), 0.5), fov: lerp(34, 42, e) }; },
+  tags: (tk, u) => [{ id: 198, kind: 'building', alpha: prog(u, 0.5, 0.65) }],
   caption,
 });
 const heroFly = (dur, from, to, caption) => siegeShot(dur, caption, from, to);
@@ -406,22 +409,23 @@ function rosterShot(dur, match, tick, id, kind, l1, l2, { r = 5, h = 3, deg0 = 2
   });
 }
 
-/** The scout comes in; MobAttack fires; everybody charges. */
-const scoutIncoming = (dur, caption) => shot3d({
-  dur, match: AFTER, tick: (u) => lerp(141, 147.9, u),
+/** Frank's first five soldiers cross the valley and see an enemy; MobAttack fires; everybody charges. */
+const firstSight = (dur, caption) => shot3d({
+  dur, match: AFTER, tick: (u) => lerp(164.5, 172.4, u),
   cam: (u, tk) => {
-    const sc = unitPos(AFTER, SCOUT, tk) || { x: 30, z: 30 };
+    const c = centroid(AFTER, WAVE, tk) || { x: 44, z: 44 };
+    const en = unitPos(AFTER, SPOTTED, tk) || { x: 51.5, z: 51.5 };
     const e = eIO(u);
-    return { pos: [lerp(19, 21, e), lerp(3.2, 2.6, e), lerp(23.5, 22.5, e)], look: [lerp(sc.x, 27, 0.3), 0.7, lerp(sc.z, 27, 0.3)], fov: lerp(46, 34, e) };
+    return { pos: [c.x - lerp(6.6, 5.6, e), lerp(4.6, 3.8, e), c.z - lerp(3.4, 4, e)], look: [lerp(en.x, c.x, 0.72), 0.3, lerp(en.z, c.z, 0.72)], fov: lerp(46, 38, e) };
   },
-  tags: () => [{ id: SCOUT, label: 'Enemy scout', accent: '#ff6b5e', act: 'INCOMING' }],
-  highlight: () => new Set([SCOUT]),
+  tags: () => [{ id: SPOTTED, label: 'Enemy soldier', accent: '#ff6b5e', act: 'SPOTTED' }],
+  highlight: () => new Set([SPOTTED]),
   caption, bars: 70,
 });
 
 /** MobAttack fires: the workers drop their pickaxes and charge across the valley. */
 const WORKERS = [66, 67, 68, 69, 70, 77, 79, 81];
-const mobCharge = (dur, caption, from = 155.5, to = 172) => shot3d({
+const mobCharge = (dur, caption, from = 173.5, to = 190) => shot3d({
   dur, match: AFTER, tick: (u) => lerp(from, to, u),
   cam: (u, tk) => {
     const c = centroid(AFTER, WORKERS, tk) || { x: 10, z: 10 };
@@ -450,7 +454,7 @@ function codeExec({ dur, start }) {
       ui.innerHTML = `<div class="bg"></div>
         ${win({ x: 90, y: 70, w: 1240, h: 760, tabs: [{ name: 'StarterBot.cs' }, { name: 'bot-guide.md', dot: 'b' }], body, scale: s })}
         ${win({ x: 860, y: 800, w: 1000, h: 250, tabs: [{ name: 'PowerShell', dot: 'b' }], z: 40,
-          body: `<span class="mutedc" style="color:#6a8099">Tick 146: 360 ore, 14 units\nTick 147: 360 ore, 14 units</span>\n${outP > 0 ? '<span class="out-mob">MOB ATTACK! Everybody on Scout #93</span>' : ''}\n${jsonP > 0 ? `<span style="opacity:${jsonP}"><span class="mutedc">POST</span> <span class="s">/commands</span> <span class="p">{</span> <span class="s">"type"</span>: <span class="s">"Attack"</span>, <span class="s">"units"</span>: <span class="s">"all"</span>, <span class="s">"targetId"</span>: <span class="n">93</span> <span class="p">}</span></span>` : ''}` })}`;
+          body: `<span class="mutedc" style="color:#6a8099">Tick 170: 300 ore, 16 units\nTick 171: 300 ore, 16 units</span>\n${outP > 0 ? '<span class="out-mob">MOB ATTACK! Everybody on Soldier #104</span>' : ''}\n${jsonP > 0 ? `<span style="opacity:${jsonP}"><span class="mutedc">POST</span> <span class="s">/commands</span> <span class="p">{</span> <span class="s">"type"</span>: <span class="s">"Attack"</span>, <span class="s">"units"</span>: <span class="s">"all"</span>, <span class="s">"targetId"</span>: <span class="n">104</span> <span class="p">}</span></span>` : ''}` })}`;
       ui.querySelectorAll('.win pre')[0].style.fontSize = '25px';
       ui.querySelectorAll('.win pre')[1].style.fontSize = '22px';
     },
@@ -538,7 +542,7 @@ function boxScore({ dur, match, title, sub, win: winSlot }) {
       map2d(match, match.frames.length - 1.01, { zoom: 1, alpha: 0.25 });
       const p = eOut(prog(t, 0, 0.45));
       const rows = r.players.map((pl) => {
-        const name = pl.name.startsWith('house-') ? 'Honey Badger <span class="mutedc">(rusher)</span>' : 'Frank <span class="mutedc">(your bot)</span>';
+        const name = pl.name.startsWith('house-') ? 'Grub Hoarder <span class="mutedc">(economist)</span>' : 'Frank <span class="mutedc">(your bot)</span>';
         return `<tr style="color:${TEAM[pl.slot]}"><td style="font-family:var(--head);font-weight:700;font-size:40px">${pl.winner ? '🏆 ' : ''}${name}</td><td>${pl.score.total.toLocaleString()}</td><td>${pl.unitsKilled}</td><td>${pl.unitsLost}</td><td>${pl.buildingsLost}</td></tr>`;
       }).join('');
       ui.innerHTML = `<div class="card" style="left:240px;right:240px;top:${230 + (1 - p) * 40}px;opacity:${p}">
@@ -587,16 +591,22 @@ function langs(t, y, at = 1.2) {
     <div style="display:flex;gap:22px;flex-wrap:wrap">${L.map(([n, c], i) => { const q = eBack(prog(t, at + 0.1 + i * 0.06, at + 0.4 + i * 0.06)); return `<div class="chip lang" style="color:${c};border-color:${c}55;opacity:${clamp(q)};transform:translateY(${(1 - q) * 20}px)">${n}</div>`; }).join('')}</div></div>`;
 }
 
-const fogShot = (dur, caption) => shot2d({
-  dur, match: AFTER, tick: (u) => lerp(120, 150, u),
-  view: (u) => ({ zoom: lerp(1.0, 1.15, u), cx: 26, cy: 24, vision: u < 0.55 ? 0 : null }),
+/**
+ * Fog of war in the game's own view: Frank's soldiers cross the valley knowing only what they can see,
+ * then the fog lifts on the base they were walking toward. Seen from the side, home off to the left.
+ */
+const fogShot = (dur, caption) => shot3d({
+  dur, match: AFTER, tick: (u) => lerp(156, 172, u),
+  cam: (u) => { const e = eIO(u); return { ...orbit(40, 45, lerp(26, 23, e), lerp(33, 29, e), lerp(320, 312, e), 0.5), fov: 38 }; },
+  vision: (u) => (u < 0.55 ? 0 : null),
+  tags: (tk, u) => (u < 0.55 ? [] : [{ id: 103, kind: 'building', accent: '#ff6b5e', alpha: prog(u, 0.6, 0.7) }]),
   caption,
 });
 
-/** Sixteen bots in one valley: a long descent over the whole field, in the game's own view. */
+/** Sixteen bots in one valley: a long descent from over the whole field to a fight between two neighbors on its west side. */
 const ringShot = (dur, caption) => shot3d({
   dur, match: RING, tick: (u) => lerp(262, 318, u),
-  cam: (u) => { const e = eIO(u); return { ...orbit(lerp(60, 58, e), lerp(58, 50, e), lerp(78, 19, e), lerp(50, 8.5, e), lerp(20, 78, e), 0.5), fov: lerp(36, 42, e) }; },
+  cam: (u) => { const e = eIO(u); return { ...orbit(lerp(60, 15, e), lerp(58, 51, e), lerp(78, 19, e), lerp(50, 8.5, e), lerp(20, -15, e), 0.5), fov: lerp(36, 42, e) }; },
   caption,
 });
 
@@ -610,7 +620,7 @@ function buildShort() {
 
   add(({ dur, start }) => sceneColdType([RUN], { dur, start, perLine: 1.2 }), 2.0);
   cue(at, 'hit');
-  add(({ dur }) => siegeShot(dur, (t) => bigCenter(t, (tt) => words('Write the bot.', tt, { at: 0.1 }), { y: 780, cls: 'big' }), 430, 446), 2.0);
+  add(({ dur }) => siegeShot(dur, (t) => bigCenter(t, (tt) => words('Write the bot.', tt, { at: 0.1 }), { y: 780, cls: 'big' }), 440, 456), 2.0);
   cue(at, 'whoosh');
   add(({ dur }) => ({
     dur,
@@ -619,16 +629,16 @@ function buildShort() {
       const p = eExpo(prog(t, 0, 0.35));
       ui.innerHTML = `<div class="bg"></div>
         <div style="position:absolute;left:50%;top:250px;transform:translateX(-50%) scale(${1.4 - 0.4 * p});opacity:${p};font:600 46px var(--code);white-space:nowrap;color:#d6e2f0;text-shadow:0 0 30px rgba(124,192,255,0.5)">
-        <span class="mutedc">POST</span> <span class="s">/commands</span> <span class="p">{</span> <span class="s">"type"</span>: <span class="s">"Attack"</span>, <span class="s">"units"</span>: <span class="s">"all"</span>, <span class="s">"targetId"</span>: <span class="n">93</span> <span class="p">}</span></div>
+        <span class="mutedc">POST</span> <span class="s">/commands</span> <span class="p">{</span> <span class="s">"type"</span>: <span class="s">"Attack"</span>, <span class="s">"units"</span>: <span class="s">"all"</span>, <span class="s">"targetId"</span>: <span class="n">104</span> <span class="p">}</span></div>
         ${bigCenter(t, (tt) => words('Command the badgers.', tt, { at: 0.2 }), { y: 520 })}`;
     },
   }), 1.5);
   cue(at, 'hit');
-  add(({ dur }) => clashShot(dur, (t) => bigCenter(t, (tt) => words('Watch them brawl.', tt, { at: 0.1 }), { y: 780 }), 256, 270), 2.0);
+  add(({ dur }) => clashShot(dur, (t) => bigCenter(t, (tt) => words('Watch them brawl.', tt, { at: 0.1 }), { y: 780 }), 260, 274), 2.0);
   cue(at, 'boom');
   add(({ dur }) => logoCard({ dur }), 2.0);
   cue(at, 'whoosh');
-  add(({ dur }) => siegeShot(dur, (t) => lower(t, 'Any language that speaks HTTP.', 'C# · Python · JavaScript · Go · Rust · Java · …', { at: 0.05 }), 452, 474), 2.0);
+  add(({ dur }) => siegeShot(dur, (t) => lower(t, 'Any language that speaks HTTP.', 'C# · Python · JavaScript · Go · Rust · Java · …', { at: 0.05 }), 462, 484), 2.0);
   cue(at, 'whoosh');
   add(({ dur }) => fogShot(dur, (t) => lower(t, t < dur * 0.55 ? 'Fog of war, enforced by the server.' : 'You see only what your badgers see.', null, { at: 0.05 })), 2.0);
   cue(at, 'whoosh');
@@ -691,7 +701,7 @@ function buildLong() {
   add(({ dur, start }) => sceneColdType(['// Every second, the world ticks forward.', '// Your code decides what happens next.'], { dur, start, perLine: 1.6, gap: 0.6, comment: true }), 5.5);
   cue(at, 'boom');
   // B. Hero flyover and title.
-  add(({ dur }) => heroFly(dur, 386, 450, (t) => {
+  add(({ dur }) => heroFly(dur, 428, 492, (t) => {
     const p = eExpo(prog(t, 1.2, 1.9)), o = 1 - prog(t, dur - 0.4, dur);
     return `<div style="position:absolute;left:0;right:0;top:330px;text-align:center;opacity:${p * o}">
       <div style="font:700 200px/0.95 var(--head);letter-spacing:-0.03em;transform:scale(${1.15 - 0.15 * p});text-shadow:0 0 50px rgba(0,0,0,0.8),0 0 60px rgba(124,192,255,0.4)">BADGER <span class="orange">BRAWL</span></div>
@@ -703,13 +713,13 @@ function buildLong() {
   const RT = 205;
   const roster = [
     [DUEL, 64, 66, 'unit', 'Worker', '<span>digs up grubs, builds the campus</span>', { r: 6.5, h: 3.2 }],
-    [DUEL, 259, 105, 'unit', 'Soldier', '110 HP · tough, close-up', { r: 6, h: 2.8, deg0: 200, deg1: 240 }],
+    [DUEL, 262, 125, 'unit', 'Soldier', '110 HP · tough, close-up', { r: 6, h: 2.8, deg0: 200, deg1: 240 }],
     [DUEL, 268, 117, 'unit', 'Archer', 'shoots from four tiles away', { r: 4.5, h: 1.8, deg0: 320, deg1: 345 }],
-    [FOUR, 120, 126, 'unit', 'Scout', '<span>twice as fast · sees furthest</span>', { r: 4.5, h: 2.2 }],
+    [FOUR, 287, 203, 'unit', 'Scout', '<span>twice as fast · sees furthest</span>', { r: 4.5, h: 2.2 }],
     [DUEL, RT, 65, 'building', 'Noyes Building', '<span>your HQ · lose it and you\'re out</span>', { r: 9, h: 5.5, label: 'Noyes Building' }],
     [DUEL, RT, 96, 'building', 'Suites at Academy Square', '<span>housing · trains soldiers, archers, scouts</span>', { r: 8, h: 4.6 }],
     [DUEL, RT, 103, 'building', 'GRSC Makerspace', '<span>upgrades are coursework: Organic Chemistry = +damage</span>', { r: 8, h: 4.4 }],
-    [DUEL, RT, 102, 'building', 'The Bell Tower', '<span>shoots anything that wanders too close</span>', { r: 9, h: 5 }],
+    [DUEL, RT, 102, 'building', 'The Bell Tower', '<span>shoots anything that wanders too close</span>', { r: 11, h: 5.5 }],
   ];
   roster.forEach(([m, tick, id, kind, l1, l2, o], i) => {
     add(({ dur }) => rosterShot(dur, m, tick, id, kind, l1, l2, { deg0: 10 + i * 40, deg1: 55 + i * 40, ...o }), 1.75);
@@ -727,13 +737,13 @@ function buildLong() {
     dur, start, script: [
       { at: 0.3, cmd: CURL, typeDur: 0.8 },
       { at: 1.3, out: '<span class="mutedc">  % Total    % Received   Xferd  …  100  12.4k</span>' },
-      { at: 1.6, cmd: RUN + ' --opponent rusher', typeDur: 0.9 },
+      { at: 1.6, cmd: RUN + ' --opponent economist', typeDur: 0.9 },
       { at: 2.8, out: `In match 53135863-ed86-4421-b635-c71784bd7d44. Watch it at <span class="skyc">${SERVER}/#/match/53135863-…</span>` },
       { at: 3.0, out: 'Tick 0: 500 ore, 5 units' }, { at: 3.15, out: 'Tick 1: 450 ore, 5 units' }, { at: 3.3, out: 'Tick 2: 450 ore, 5 units' }, { at: 3.45, out: 'Tick 3: 450 ore, 5 units' },
     ], caption: (t) => `<div class="kicker" style="position:absolute;left:160px;top:70px;opacity:${prog(t, 0, 0.4)}">Let's play · two commands</div>`,
   }), 4);
   cue(at, 'whoosh');
-  const beforeWorkers = unitsOf(BEFORE, 40, (u) => u.owner === 0 && u.type === 'Worker').slice(0, 3).map((u) => u.id);
+  const beforeWorkers = unitsOf(BEFORE, 44, (u) => u.owner === 0 && u.type === 'Worker' && u.activity === 'Gathering').slice(0, 1).map((u) => u.id);
   add(({ dur }) => shot3d({
     dur, match: BEFORE, tick: (u) => lerp(36, 52, u),
     cam: (u) => ({ ...orbit(5.5, 5.5, lerp(9, 7, u), lerp(5.5, 4.5, u), lerp(130, 165, u), 0.4), fov: 40 }),
@@ -747,53 +757,57 @@ function buildLong() {
     dur, start, x: 260, y: 220, w: 1400, h: 600, script: [
       { at: 0.1, out: 'Tick 88: 480 ore, 9 units' },
       { at: 0.3, out: '<span class="mutedc">^C</span>' },
-      { at: 0.5, cmd: RUN + ' --opponent rusher', typeDur: 0.5 },
+      { at: 0.5, cmd: RUN + ' --opponent economist', typeDur: 0.5 },
       { at: 1.2, out: `In match 9927ca32-34b4-466f-8134-323d957dbc30. Watch it at <span class="skyc">${SERVER}/#/match/9927ca32-…</span>` },
       { at: 1.4, out: 'Tick 0: 500 ore, 5 units' },
     ], caption: (t) => `<div class="kicker" style="position:absolute;left:260px;top:150px;opacity:${prog(t, 0, 0.3)}">Stop it. Run it again.</div>`,
   }), 2);
   cue(at, 'riser');
-  add(({ dur }) => scoutIncoming(dur, (t) => lower(t, 'Here comes a scout…', null, { at: 0.3 })), 3.5);
+  add(({ dur }) => firstSight(dur, (t) => lower(t, 'Across the valley, the soldiers spot one enemy…', null, { at: 0.3 })), 3.5);
   cue(at, 'glitch');
   add(({ dur, start }) => codeExec({ dur, start }), 3);
   cue(at, 'boom');
   add(({ dur }) => mobCharge(dur, (t) => bigCenter(t, (tt) => words('EVERYBODY!', tt, { at: 0.05, step: 0 }), { y: 780, cls: 'big orange', out: 2.0 }) + lower(t, '…even the workers.', 'MobAttack sends units = "all"', { at: 2.1 })), 4.5);
   cue(at, 'whoosh');
   add(({ dur }) => shot3d({
-    dur, match: AFTER, tick: (u) => lerp(172, 192, u),
+    dur, match: AFTER, tick: (u) => lerp(236, 256, u),
     cam: (u, tk) => { const c = centroid(AFTER, WORKERS, tk) || { x: 25, z: 25 }; return { pos: [c.x - 9 + u * 2, lerp(9, 7, u), c.z + 6], look: [c.x + 1.5, 0.4, c.z + 1.5], fov: 38 }; },
     tags: () => [69].map((id) => ({ id })),
     caption: (t) => lower(t, '…all the way across the valley.', 'nobody left at home digging grubs', { at: 0.2 }),
     bars: 70,
   }), 3);
   cue(at, 'riser');
-  const raiders = unitsOf(AFTER, 395, (u) => u.owner === 1 && u.x < 20 && u.y < 20).slice(0, 2).map((u) => u.id);
+  const raiders = unitsOf(AFTER, 556, (u) => u.owner === 1 && u.x < 20 && u.y < 20).slice(0, 2).map((u) => u.id);
   add(({ dur }) => shot3d({
-    dur, match: AFTER, tick: (u) => lerp(384, 412.6, eIn(u) * 0.35 + u * 0.65),
+    dur, match: AFTER, tick: (u) => lerp(540, 566.6, eIn(u) * 0.35 + u * 0.65),
     cam: (u) => ({ ...orbit(7.5, 7.5, lerp(13, 10, u), lerp(6.5, 5, u), lerp(40, 80, u), 1.4), fov: 40 }),
     tags: (tk) => [{ id: HQ0, kind: 'building', label: 'Noyes Building' }, ...raiders.map((id) => ({ id }))],
     caption: (t) => lower(t, 'Meanwhile, back home…', null, { at: 0.2 }),
     bars: 70,
   }), 3.5);
   cue(at, 'boom');
-  add(({ dur }) => boxScore({ dur, match: AFTER, title: 'Oops. The Honey Badger wins.', sub: 'Every brawl ends with a box score' }), 3);
+  add(({ dur }) => boxScore({ dur, match: AFTER, title: 'Oops. The Grub Hoarder wins.', sub: 'Every brawl ends with a box score' }), 3);
   cue(at, 'whoosh');
   add(({ dur, start }) => fixDiff({ dur, start }), 4);
   cue(at, 'whoosh');
-  const defenders = myIds(FIXED, 212);
+  // The same tick as the mob, with the workers still at work; then how that match ends.
   add(({ dur }) => shot3d({
-    dur, match: FIXED, tick: (u) => lerp(204, 227, u),
-    cam: (u, tk) => { const e = eIO(u); return { pos: [lerp(4, 5, e), lerp(4.5, 5.5, e), lerp(17, 18, e)], look: [lerp(13, 11.5, e), 0.4, lerp(13, 10.5, e)], fov: 40 }; },
-    tags: (tk) => [96, 98].map((id) => ({ id, label: 'Raider', accent: '#ff6b5e' })).concat(defenders.slice(0, 1).map((id) => ({ id }))),
-    highlight: () => new Set(defenders),
-    caption: (t) => lower(t, 'Run it again.', 'Now they defend home, and only home.', { at: 0.2 }),
+    dur, match: FIXED, tick: (u) => (u < 0.5 ? lerp(172, 184, u * 2) : lerp(392, 402.6, u * 2 - 1)),
+    cam: (u) => (u < 0.5
+      ? { ...orbit(6, 5, lerp(9, 7.5, u * 2), lerp(5.5, 4.6, u * 2), lerp(140, 165, u * 2), 0.4), fov: 40 }
+      : { ...orbit(56.5, 56.5, lerp(13, 10, u * 2 - 1), lerp(6.5, 5, u * 2 - 1), lerp(215, 250, u * 2 - 1), 1.4), fov: 40 }),
+    tags: (tk, u) => (u < 0.5 ? [{ id: 67 }] : [{ id: 71, kind: 'building' }]),
+    highlight: (tk) => (tk < 300 ? new Set(WORKERS) : null),
+    caption: (t) => (t < dur / 2
+      ? lower(t, 'Run it again.', 'Same tick. This time the workers keep digging.', { at: 0.2, out: dur / 2 })
+      : lower(t - dur / 2, 'And the soldiers finish the job.', null, { at: 0.1 })),
     bars: 70,
   }), 5);
   cue(at, 'boom');
   add(({ dur }) => ({
     dur,
     render(t) {
-      boxScore({ dur, match: FIXED, title: 'Frank wins. In 404 ticks.', sub: 'Same map · same opponent · one line changed' }).render(t);
+      boxScore({ dur, match: FIXED, title: `Frank wins. In ${FIXED.result.outcome.ticks} ticks.`, sub: 'Same map · same opponent · one line changed' }).render(t);
       const p = eOut(prog(t, 1.2, 1.7));
       ui.insertAdjacentHTML('beforeend', `<div class="title" style="top:800px;font-size:64px;opacity:${p}">Edit. Run. Watch. <span class="orange">Learn.</span></div>`);
     },
@@ -866,6 +880,10 @@ window.seek = (T) => {
   fx(T);
 };
 window.duration = duration;
+// For framing a shot while authoring, from the browser's console or a script: where each scene starts, and
+// any tick of any recording from any camera.
+window.sceneTimes = scenes.map(({ start, dur }) => [start, dur]);
+window.peek = (name, tick, cam, tags = [], vision = null) => { show2d(false); show3d(true); ui.innerHTML = ''; b3.render({ match: M[name], tick, cam, tags, vision }); };
 window.cues = cues.sort((a, b) => a.t - b.t);
 window.cut = CUT;
 window.ready = true;

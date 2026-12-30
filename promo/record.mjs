@@ -1,11 +1,17 @@
 // Records a house-bot exhibition from a local server: map + every spectator snapshot (with fog data).
 // node record.mjs <out-name> <seed> <ticks> bot1 bot2 ...
+// The commercial's three (SERVER=http://localhost:5080, then `node compact.mjs`):
+//   node record.mjs duel 2026 1200 balanced economist
+//   node record.mjs four 2026 1200 economist rusher rusher balanced
+//   MAP=120 node record.mjs ring16 2026 1800 economist balanced balanced balanced economist rusher balanced sitter rusher economist economist economist balanced rusher rusher rusher
 import { writeFileSync } from 'node:fs';
 const [name, seed, maxTicks, ...bots] = process.argv.slice(2);
 const base = process.env.SERVER ?? 'http://localhost:5080';
 const post = async (p, body) => (await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 const get = async (p) => (await fetch(base + p)).json();
-const settings = { tickIntervalMs: 100, maxTicks: +maxTicks, seed: +seed };
+// The rules are named, so a recording doesn't depend on the server's default; MAP=120 asks for a 120 x 120 field.
+const size = process.env.MAP ? { mapWidth: +process.env.MAP, mapHeight: +process.env.MAP } : {};
+const settings = { tickIntervalMs: 100, maxTicks: +maxTicks, seed: +seed, rules: process.env.RULES ?? 'spring-draft', ...size };
 const m = await post('/api/v1/exhibitions', { bots, settings });
 if (!m.matchId) { console.error(m); process.exit(1); }
 let map;

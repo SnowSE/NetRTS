@@ -29,23 +29,25 @@ export class Battle3D {
     this.view.arrowScale = 1.8;
     this.view.relief = 0.4;   // the shots were framed for flat ground; low plateaus keep them clear
     this.match = null;
+    this.known = new Set();   // buildings the seat whose fog is shown has seen (see seen())
     this.fed = -1;
     this.lastV = null;
     this.tags = new Map();
   }
 
   /** Feed the view every frame up to the one it needs to draw fractional tick `tick`. */
-  sync(match, tick) {
+  sync(match, tick, vision = null) {
     const v = this.view;
     const last = match.frames.length - 1;
     const want = Math.min(last, Math.floor(tick + LAG / MS));
-    const feed = (k) => { v.setClock(k * MS); v.setState({ ...match.frames[k], tick: k }); };
+    const feed = (k) => { v.setClock(k * MS); v.setState(this.seen({ ...match.frames[k], tick: k }, vision)); };
     if (match === this.match && this.fed >= 0 && want >= this.fed && want - this.fed <= 40) {
       for (let k = this.fed + 1; k <= want; k++) feed(k);
       this.fed = want;
       return false;
     }
     // A new shot: start the view a little before, so units have a path behind them.
+    this.known = new Set();
     if (match !== this.match) v.setMap(match.map);
     v.state = null;
     v.units.clear();
@@ -66,10 +68,21 @@ export class Battle3D {
     return true;
   }
 
+  /**
+   * A frame as one seat knows it: the game's fog view hides units out of sight but draws every building
+   * (a spectator knows where they are); a bot has only the buildings its units have seen.
+   */
+  seen(frame, vision) {
+    const rows = vision == null ? null : frame.players.find((p) => p.slot === vision)?.visibility;
+    if (!rows) return frame;
+    for (const b of frame.buildings) if (b.owner === vision || rows[b.y]?.[b.x] !== '0') this.known.add(b.id);
+    return { ...frame, buildings: frame.buildings.filter((b) => this.known.has(b.id)) };
+  }
+
   render(opts) {
     const { match, tick } = opts;
     const v = this.view;
-    const restarted = this.sync(match, tick);
+    const restarted = this.sync(match, tick, opts.vision ?? null);
     // Positions follow the match clock (V), but animation (strides, swings, the bow, particles) runs on
     // the video's own time, so a slowed-down shot doesn't slow every badger's arms down with it.
     const V = tick * MS + LAG;
@@ -95,6 +108,8 @@ export class Battle3D {
     cam.updateProjectionMatrix();
     v.lookAt = look;
 
+    // Whose eyes the field is seen through (a seat), or everyone's: the game's own fog of war.
+    if ((opts.vision ?? null) !== v.vision) v.setVision(opts.vision ?? null);
     v.highlight = opts.highlight ?? null;
     if (v.bloom) v.bloom.strength = 0.4 + (opts.bloom ?? 0.85) * 0.25;
     v.renderFrame(dt);
@@ -123,7 +138,7 @@ export class Battle3D {
         if (!a || !p) { this.tags.get(key)?.remove(); this.tags.delete(key); continue; }
         const u = a.u;
         const act = u.activity === 'Attacking' ? (u.targetId == null ? 'ATTACK-MOVE' : `ATTACK → #${u.targetId}`)
-          : u.activity === 'Gathering' ? (u.carrying ? `HAULING ${u.carrying} GRUBS` : 'DIGGING GRUBS')
+          : u.activity === 'Gathering' || u.activity === 'Returning' ? (u.carrying ? `HAULING ${u.carrying} GRUBS` : 'DIGGING GRUBS')
             : u.activity === 'Building' ? 'BUILDING' : u.activity === 'Moving' ? 'MOVING' : 'IDLE';
         const top = v.terrain.heightAt(p.x, p.z) + v.models.units[u.type].height * UNIT_SCALE + 0.15;
         info = { x: p.x, y: top, z: p.z, owner: u.owner, title: (tg.label ?? u.type).toUpperCase(), id: u.id, hp: u.hp, maxHp: u.maxHp,
