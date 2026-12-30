@@ -720,12 +720,26 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
   function renderResult() {
     const outcome = state?.outcome || result?.outcome || summary?.outcome;
     const atEnd = finished && outcome && (!replay || replay.tick >= replay.last);
+    if (atEnd && highlight?.on) highlight.arrived();
+    else if (atEnd && replay?.playing && is3d && !scrubbing && highlight === undefined && story?.moments) { showHighlight(); return; }
     story?.end(atEnd ? {
       summary, state, result, outcome, replay: !!replay, canReplay: !replay && !replayNote && !summary?.pickup,
       last: replay?.last ?? outcome.ticks ?? state?.tick ?? 0,
     } : null, { open: !scrubbing });
   }
-  /** What the end screen's buttons and key moments, and a click on the graph, ask for: the replay from tick. */
+  /** A replay watched to its end in 3D: its biggest moment once more, then the end screen (matchhighlight.js). */
+  let highlight;   // undefined until a replay first plays to its end; null while its code loads, or when there was nothing to show
+  function showHighlight() {
+    highlight = null;
+    const end = () => { if (replay) { playReplay(false); seekReplay(replay.last); } };
+    import('./matchhighlight.js').then((m) => {
+      if (!scope.alive || !replay) return;
+      highlight = replay.tick >= replay.last && is3d
+        ? m.playOfTheGame({ frame, scope, view3d, moments: story?.moments, replay, seek: seekReplay, done: end }) : null;
+      if (highlight) { if (!replay.playing) playReplay(true); } else renderResult();
+    }, () => renderResult());
+  }
+
   async function watchFrom(what, tick = 0) {
     if (what === 'close') return;
     if (replay) { await seekReplay(tick); playReplay(true); return; }
@@ -1012,7 +1026,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
     }, ms);
   }
 
-  const replayMs = () => Math.max(16, 1000 / replay.speed) * (performance.now() < (replay.slowUntil ?? 0) ? 3 : 1);
+  const replayMs = () => replay.paceMs || Math.max(16, 1000 / replay.speed) * (performance.now() < (replay.slowUntil ?? 0) ? 3 : 1);
 
   /** The play-by-play up to the current tick. */
   function replayFeed(t) {
