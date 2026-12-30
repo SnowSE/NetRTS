@@ -130,13 +130,13 @@ function dayLook(p) {
   while (i < DAY_KEYS.length - 1 && p > DAY_KEYS[i][0]) i++;
   const [p0, a] = DAY_KEYS[i - 1], [p1, b] = DAY_KEYS[i];
   const t = clamp((p - p0) / (p1 - p0), 0, 1);
-  const hands = a !== b && a.skySun && b.skySun ? Math.abs(1 - 2 * t) : 1;   // both after sunset: two lights, not one moving
+  const hands = a !== b && a.skySun && b.skySun ? 0.4 + 0.6 * Math.abs(1 - 2 * t) : 1;   // both after sunset: two lights, not one moving (dimmed between, never out: the field stays readable)
   return {
     sun: hands < 1 ? (t < 0.5 ? a.sun : b.sun) : arc(a.sun, b.sun, t),
     skySun: arc(a.skySun ?? a.sun, b.skySun ?? b.sun, t),
     sunColor: hue(a.sunColor, b.sunColor, t), sunI: num(a.sunI, b.sunI, t) * hands, shadow: num(a.shadow, b.shadow, t) * hands,
     sky: each(a.sky, b.sky, t), grade: each(a.grade, b.grade, t),
-    hemi: [hue(a.hemi[0], b.hemi[0], t), hue(a.hemi[1], b.hemi[1], t), num(a.hemi[2], b.hemi[2], t)],
+    hemi: [hue(a.hemi[0], b.hemi[0], t), hue(a.hemi[1], b.hemi[1], t), num(a.hemi[2], b.hemi[2], t) * (1.6 - 0.6 * hands)],
     env: num(a.env, b.env, t), exposure: num(a.exposure, b.exposure, t), fog: hue(a.fog, b.fog, t), fogFar: num(a.fogFar, b.fogFar, t),
     glow: num(a.glow, b.glow, t, 1), windows: num(a.windows, b.windows, t, 0), stars: num(a.stars, b.stars, t, 0),
     skyTint: hue(a.skyTint ?? '#ffffff', b.skyTint ?? '#ffffff', t), water: num(a.water, b.water, t, 1),
