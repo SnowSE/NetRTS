@@ -66,6 +66,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
             <span class="zoom-level" id="zoom-level" aria-live="polite">1×</span>
             <button type="button" id="key" aria-expanded="false" aria-controls="map-legend" title="What the map's symbols mean">Key</button>
             <button type="button" id="fullscreen" aria-pressed="false" title="Full screen (G)">Full screen</button>
+            <button type="button" id="broadcast" title="For a projector: full screen, the director's camera, scores and commentary (B)">Broadcast</button>
           </div>
         </div>
         <div class="replay-bar" id="replay" role="group" aria-label="Replay" hidden></div>
@@ -325,6 +326,11 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
   };
   scope.on(document, 'fullscreenchange', () => setFull(document.fullscreenElement === frame));
   fullBtn.addEventListener('click', toggleFull);
+  import('./matchbroadcast.js').then((m) => {
+    if (!scope.alive) return;
+    const broadcast = m.matchBroadcast(frame, { scope, get: () => ({ state, summary, result, view3d }), set3d: (on) => set3d(on, { remember: false }), isFull, setFull });
+    $('broadcast').addEventListener('click', broadcast.toggle);
+  }, () => {});
   // Each full-screen panel collapses to its title bar, and the choice is remembered on this device.
   const setPanel = (toggle, open) => {
     toggle.setAttribute('aria-expanded', String(open));
