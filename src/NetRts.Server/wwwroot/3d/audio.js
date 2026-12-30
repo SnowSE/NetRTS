@@ -5,7 +5,7 @@
 import { load, save } from '../storage.js';
 
 const STORE = 'netrts.audio';
-const DEFAULTS = { music: 0.5, sfx: 0.7, voice: 0.85, muted: false, captions: true, score: true };
+const DEFAULTS = { music: 0.5, sfx: 0.7, voice: 0.85, muted: false, captions: true, score: false };
 const MIN_SONG_SECONDS = 600;
 
 function loadSettings() {
