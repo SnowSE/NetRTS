@@ -216,7 +216,7 @@
 .map-frame.potg-on :is(.map3d-captions, .result-pill) { visibility: hidden; }
 /* Broadcast mode (matchbroadcast.js): the 3D view for a projector, with only what a TV broadcast lays over it. */
 .broadcast { position: absolute; inset: 0; z-index: 5; pointer-events: none; color: #f6f8f7; font-size: clamp(1rem, 1.5vw, 1.7rem); }
-.map-frame.is-broadcast :is(.map-controls, .fs-panel, .fs-strip, .minimap, .replay-bar, .sound-panel, .result-pill, .unit-card, .map-help) { display: none !important; }
+.map-frame.is-broadcast :is(.map-controls, .fs-panel, .fs-strip, .minimap, .replay-bar, .sound-panel, .result-pill, .map3d-card) { display: none !important; }
 .map-frame.is-broadcast { cursor: none; }
 .map-frame.is-broadcast.bc-awake { cursor: auto; }
 .bc-top { position: absolute; top: 1.2vh; left: 1.2vw; right: 1.2vw; display: flex; align-items: stretch; gap: 0.8em; }

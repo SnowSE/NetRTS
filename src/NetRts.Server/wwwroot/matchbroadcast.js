@@ -77,7 +77,9 @@ export function matchBroadcast(frame, { scope, get, set3d, isFull, setFull }) {
     }
     const { state, summary } = get();
     const c = matchClock({ state, summary });
-    clock.textContent = c.max ? `${clockText(c.msLeft)} left` : `Tick ${fmt(c.tick)}`;
+    // A replay has no time left to count down: say where in the match it is.
+    const live = c.max && c.msLeft > 0 && summary?.status !== 'Completed';
+    clock.textContent = live ? `${clockText(c.msLeft)} left` : c.max ? `Tick ${fmt(c.tick)} / ${fmt(c.max)}` : `Tick ${fmt(c.tick)}`;
     return true;
   }
 
