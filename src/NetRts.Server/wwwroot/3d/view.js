@@ -11,6 +11,7 @@ import { CameraRig, ZOOM_KEYS, ZOOM_STEP } from './camera.js';
 import { clamp } from './noise.js';
 import { loadText, saveText } from '../storage.js';
 import { Commentary, showCaption } from './commentary.js';
+import { Music } from './music.js';
 import { drawTowerShot } from './towers.js';
 import { TOWER_RANGE, towerShotsOf } from '../towershots.js';
 import { DAY, applyMood, moodLabel, nextMood, setupSky, updateLight } from './atmosphere.js';
@@ -114,6 +115,7 @@ export class View3D {
     this.captions.className = 'map3d-captions';
     this.captions.setAttribute('aria-live', 'polite');
     container.appendChild(this.captions);
+    this.music = audio ? new Music(audio) : null;
     this.commentary = audio ? new Commentary(audio, { badger, names, hive: (slot) => this.formics.has(slot), onCaption: (...said) => showCaption(this, ...said) }) : null;
     container.appendChild(this.labels.domElement);
 
@@ -523,6 +525,7 @@ export class View3D {
     this.crowd.tick(now, { jump, same });
     this.updateLabels();
     this.updateWork();
+    this.music?.tick(s);
     if (this.commentary) {
       // A live stream may skip a tick or two; a seek in a replay starts the commentary afresh.
       const close = prev && s.tick > prev.tick && s.tick - prev.tick <= 5;
@@ -848,6 +851,7 @@ export class View3D {
     this.alive = false;
     this.showRange(null);
     this.captions.remove();
+    this.music?.dispose();
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.rig?.dispose();

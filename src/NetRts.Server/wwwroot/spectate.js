@@ -107,6 +107,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
             <label class="sound-row sound-mute"><input type="checkbox" id="snd-on"> Sound on</label>
             <label class="sound-row" for="snd-music">Music <output id="snd-music-v"></output></label>
             <input type="range" id="snd-music" min="0" max="100" step="5">
+            <label class="sound-row sound-mute" title="Calm while everyone builds, louder as the fighting grows. Off: the soundtrack plays through."><input type="checkbox" id="snd-score"> Music follows the fight</label>
             <label class="sound-row" for="snd-sfx">Sound effects <output id="snd-sfx-v"></output></label>
             <input type="range" id="snd-sfx" min="0" max="100" step="5">
             <label class="sound-row" for="snd-voice">Voices <output id="snd-voice-v"></output></label>
@@ -546,6 +547,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
     const st = audio.settings;
     $('snd-on').checked = !st.muted;
     $('snd-captions').checked = st.captions;
+    $('snd-score').checked = !!st.score;
     for (const k of SOUND_KEYS) {
       $(`snd-${k}`).value = String(Math.round(st[k] * 100));
       $(`snd-${k}-v`).textContent = `${Math.round(st[k] * 100)}%`;
@@ -565,6 +567,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
     if (k) { audio.set(k, Number(e.target.value) / 100); if (audio.settings.muted && audio.settings[k] > 0) audio.set('muted', false); }
     if (e.target.id === 'snd-on') audio.set('muted', !e.target.checked);
     if (e.target.id === 'snd-captions') audio.set('captions', e.target.checked);
+    if (e.target.id === 'snd-score') { audio.set('score', e.target.checked); audio.sync(); }
     audio.unlock();
     renderSound();
   });
