@@ -5,7 +5,7 @@
 import { load, save } from '../storage.js';
 
 const STORE = 'netrts.audio';
-const DEFAULTS = { music: 0.5, sfx: 0.7, voice: 0.85, muted: false, captions: true };
+const DEFAULTS = { music: 0.5, sfx: 0.7, voice: 0.85, muted: false, captions: true, score: true };
 const MIN_SONG_SECONDS = 600;
 
 function loadSettings() {
@@ -66,7 +66,8 @@ export class GameAudio {
     const on = this.active && !document.hidden;
     if (on) {
       ctx.resume().catch(() => {});
-      this.music.start();
+      // The score that follows the fight (music.js) plays in the looped soundtrack's place.
+      if (this.settings.score) this.music.stop(); else this.music.start();
     } else {
       this.music.stop();
       ctx.suspend().catch(() => {});
