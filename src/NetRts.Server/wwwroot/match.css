@@ -203,3 +203,14 @@
 .minimap { --terrain-open: #1b2620; --terrain-rock: #5d564a; --ore: #e0a63c; --fog: rgba(6, 9, 11, 0.62); --outline: #05080a; }
 .map-frame.is-3d .minimap-field { border: 1px solid var(--hud-line); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 10px 30px rgba(0, 0, 0, 0.5); }
 .map-frame.is-3d .minimap-fold { background: var(--hud-bg); border-color: var(--hud-edge-mid); backdrop-filter: blur(10px); }
+
+/* The play of the game (matchhighlight.js): its caption over the 3D view, with the view's own captions out of the way. */
+.potg {
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  display: grid; gap: 2px; justify-items: center; padding: 8px 18px; border-radius: var(--radius-s);
+  background: rgba(8, 12, 15, 0.82); color: #f6f8f7; border: 1px solid rgba(226, 233, 232, 0.18); text-align: center;
+}
+.potg b { font-size: 1.05rem; letter-spacing: 0.14em; text-transform: uppercase; }
+.potg span { font-size: 0.9rem; }
+.potg small { font-size: 0.75rem; opacity: 0.7; }
+.map-frame.potg-on :is(.map3d-captions, .result-pill) { visibility: hidden; }

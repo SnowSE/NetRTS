@@ -11,7 +11,7 @@ const HQ = /\bCommandCenter\b/;
 
 /**
  * events: a match's play-by-play ({ tick, kind, message }), in any order; last: its final tick.
- * Returns { fights: [{ from, to, kills, razed, heat, level }], outs: [{ tick, name }], razed: [{ tick, n }],
+ * Returns { fights: [{ from, to, peak, kills, razed, heat, level }], outs: [{ tick, name }], razed: [{ tick, n }],
  * hqs: [{ tick, message }], firstKill, last }. A fight is a stretch where units and buildings fall much
  * faster than the match's quiet pace; level (0 to 1) is how it compares with the fiercest one.
  */
@@ -48,7 +48,9 @@ export function momentsOf(events, last) {
   }
   fights = fights.map(({ start, end }) => {
     const f = { from: start * BIN, to: Math.min(last, (end + 1) * BIN - 1), kills: 0, razed: 0, heat: 0 };
-    for (let i = start; i <= end; i++) { f.kills += kills[i]; f.razed += down[i]; f.heat += heat(i); }
+    let hot = start;   // peak: the tick its hottest stretch begins (matchhighlight.js shows it again)
+    for (let i = start; i <= end; i++) { f.kills += kills[i]; f.razed += down[i]; f.heat += heat(i); if (heat(i) > heat(hot)) hot = i; }
+    f.peak = Math.min(last, hot * BIN);
     return f;
   });
   if (fights.length > MAX_FIGHTS) {
@@ -73,7 +75,8 @@ export function fightFrom(moments, tick, dir) {
   return f ? Math.max(0, f.from - LEAD_IN) : null;
 }
 
-const fell = (f) => [
+/** What a fight cost, in words. */
+export const fell = (f) => [
   `${fmt(f.kills)} ${say('units', 'badgers')} fell`,
   f.razed ? `${fmt(f.razed)} building${f.razed === 1 ? '' : 's'}` : '',
 ].filter(Boolean).join(', ');
