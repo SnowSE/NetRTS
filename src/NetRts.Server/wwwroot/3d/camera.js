@@ -32,8 +32,9 @@ export class CameraRig {
     this.directorFn = null;     // () => {x, z, size} | null
     // Framing (a page can change it): distance near..far growing with the fight's size, a pitch from
     // pitch to pitch + pitchSpan, and a cut to a new fight at most every cutEvery seconds (cutSoon when
-    // the new one is urgent).
-    this.director = { yawSpeed: 0.07, lastCut: 0, spot: null, near: 4.5, far: 12, spread: 1.25, pitch: 0.32, pitchSpan: 0.3, cutEvery: 5, cutSoon: 1.5 };
+    // the new one is urgent). Far enough back to see what a fight is part of: who is coming to it, and
+    // the base it is over, with the units still big enough to tell apart.
+    this.director = { yawSpeed: 0.07, lastCut: 0, spot: null, near: 6.3, far: 17, spread: 1.75, pitch: 0.32, pitchSpan: 0.3, cutEvery: 5, cutSoon: 1.5 };
     this.onModeChange = null;   // (mode) => void
     this.onPick = null;         // (clientX, clientY) => void
     this.onHover = null;        // (clientX, clientY) | null => void
