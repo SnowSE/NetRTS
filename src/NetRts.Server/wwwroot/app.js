@@ -2,10 +2,10 @@
 // Every other page's code is fetched when its route first opens (mountLazy), so a visitor parses only
 // the page they came for.
 import { api, html, raw, setHtml, botAndOwner, verifiedBadge, fmt, esc, matchRow, matchup, lineup, mountScope, botLabel, SKILL_TITLE } from './util.js';
-import { GAME, SNOW, say, nickname, CATEGORIES, plainBuildingName } from './lore.js';
+import { GAME, SNOW, say, nickname, CATEGORIES } from './lore.js';
 import { showLatestRecap } from './recaps.js';
 import { preloadModules } from './preload.js';
-import { rulesField, fillRules, chosenRules, ruleSets, rolloutLine, springIsDefault } from './rulesets.js';
+import { rulesField, fillRules, chosenRules, ruleSets, springIsDefault } from './rulesets.js';
 
 const main = document.getElementById('main');
 const SKILL_TH = html`<th scope="col"><abbr title="${SKILL_TITLE}">Skill</abbr></th>`;
@@ -211,9 +211,6 @@ function liveCard(m) {
       <span class="muted small">${where} · ${who}</span></span></a>`;
 }
 
-/** The spring rules in a sentence, for the home page notice. */
-const rulesPitch = () => `Less room in each cell, units that counter each other, farms, a ${plainBuildingName('GuardTower')} that punishes crowds and a score that counts what you own.`;
-
 function mountHome(root) {
   document.title = GAME;
   setHtml(root, html`
@@ -251,15 +248,6 @@ function mountHome(root) {
     <section class="live-strip" aria-labelledby="strip-h">
       <h2 id="strip-h"><span class="live-dot" aria-hidden="true"></span>${say('Live now', 'Brawling now')}</h2>
       <div class="live-cards" id="live-strip"><p class="muted small">${say('Looking for matches…', 'Looking for brawls…')}</p></div>
-    </section>
-
-    <section class="rules-notice" aria-labelledby="rules-h">
-      <div>
-        <p class="kicker" id="rules-kicker">Coming in spring 2027</p>
-        <h2 id="rules-h">New rules</h2>
-        <p id="rules-when">${rulesPitch()}</p>
-      </div>
-      <a class="btn" href="#/spring-rules">See what changes</a>
     </section>
 
     <div class="board">
@@ -312,6 +300,7 @@ function mountHome(root) {
               </div>
               ${rulesField('launch-rules')}
             </div>
+            <p class="muted small" id="rules-hint"><a href="#/spring-rules">How the rule sets differ</a></p>
             <div><button class="btn" type="submit" id="launch-btn">${say('Start match', 'Let them brawl')}</button></div>
             <p class="error" id="launch-error" role="alert" hidden></p>
           </form>
@@ -367,9 +356,7 @@ Authorization: Bearer &lt;apiKey&gt;
   let bots = [];
   fillRules($('launch-rules'), () => scope.alive);
   ruleSets().then((sets) => {
-    if (!scope.alive) return;
-    $('rules-when').textContent = `${rolloutLine(sets)} ${rulesPitch()}`;
-    if (springIsDefault(sets)) $('rules-kicker').textContent = 'New this spring';
+    if (scope.alive && springIsDefault(sets)) $('rules-hint').prepend('Prefer the old game? Choose Classic under Rules. ');
   }).catch(() => {});
   const desc = $('bot-desc'), errEl = $('launch-error'), btn = $('launch-btn'), countsEl = $('bot-counts'), totalEl = $('bot-total');
   const MAX_SEATS = 16;

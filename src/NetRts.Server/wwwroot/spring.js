@@ -1,4 +1,4 @@
-// #/spring-rules: what changes when the spring rules replace classic, as a rulebook sheet: a blue masthead,
+// #/spring-rules: how the spring rules differ from classic, as a rulebook sheet: a blue masthead,
 // then a card per change with a small before/after picture. Every number comes from the two rule sets
 // (GET /api/v1/rulesets/{name}), so the page can't drift from the game.
 import { api, html, setHtml, fmt, mountScope } from './util.js';
@@ -38,7 +38,7 @@ const a = (name) => `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name}`;
 
 const was = (before, after) => html`<span class="sp-was">${before}</span> <b class="num">${after}</b>`;
 
-/** The changes, by theme: [heading, subtitle, cards]. A card: { title, fresh, body: [html...] }. c = classic, s = spring. */
+/** The changes, by theme: [heading, subtitle, cards]. A card: { title, body: [html...] }. c = classic, s = spring. */
 function changes(c, s) {
   const cap = s.cellCapacity;
   const occ = Object.fromEntries(s.units.filter((u) => u.occupancy).map((u) => [u.type, u.occupancy]));
@@ -109,11 +109,10 @@ function changes(c, s) {
     ['Fight', 'which unit beats which', [
       counters.length && {
         title: 'Units counter units',
-        fresh: true,
         body: [
           html`<p>Some units hit others ${counters[0].bonusPercent}% harder, before armor. One way only: the other side hits back as usual.</p>`,
           html`<div class="sp-cycle">${counters.map((k) => html`<span>${unitName(k.attacker)}</span><em>beats</em><span>${unitName(k.target)}</span>`)}</div>`,
-          sample ? table(['Example', 'Now', 'Spring'], [
+          sample ? table(['Example', 'Classic', 'Spring'], [
             [`${unitName(sample.attacker)} hits ${a(unitName(sample.target))}`, hit(unit(c, sample.attacker).damage, unit(c, sample.target).armor), hit(unit(s, sample.attacker).damage, unit(s, sample.target).armor, sample.bonusPercent)],
             [`${unitName(sample.target)} hits ${a(unitName(sample.attacker))}`, hit(unit(c, sample.target).damage, unit(c, sample.attacker).armor), hit(unit(s, sample.target).damage, unit(s, sample.attacker).armor)],
           ]) : '',
@@ -135,7 +134,6 @@ function changes(c, s) {
       },
       s.towerSplashPercent && {
         title: `${plainBuildingName('GuardTower')} shots splash`,
-        fresh: true,
         body: [
           html`<div class="sp-row">${blast('100%', `${s.towerSplashPercent}%`, 'Full damage to the target, part to every enemy unit around it')}
             <p>Each shot hits its target in full, and every other enemy unit in the cells around it for ${s.towerSplashPercent}% (before armor).</p></div>`,
@@ -145,8 +143,8 @@ function changes(c, s) {
       fort !== oldFort && {
         title: 'Tougher buildings',
         body: [
-          html`<p>The building armor classes now give ${fort === oldFort * 2 ? 'twice' : `${fort / (oldFort || 1)} times`} the armor.</p>`,
-          table(['Building armor', 'Now', 'Spring'], [
+          html`<p>The building armor classes give ${fort === oldFort * 2 ? 'twice' : `${fort / (oldFort || 1)} times`} the armor they do under Classic.</p>`,
+          table(['Building armor', 'Classic', 'Spring'], [
             [upgradeName('Fortify1'), `+${oldFort}`, `+${fort}`],
             [`+ ${upgradeName('Fortify2')}`, `+${oldFort * 2}`, `+${fort * 2}`],
           ]),
@@ -166,7 +164,7 @@ function changes(c, s) {
         title: 'Shells splash',
         body: [
           html`<div class="sp-row">${blast('100%', `${s.shellSplashPercent}%`, 'Shell damage: full on the target cell, part on the eight around it')}
-            <p>A shell still hits everything on the cell it lands on, and now enemies on the 8 cells around it for ${s.shellSplashPercent}%.</p></div>`,
+            <p>A shell hits everything on the cell it lands on, and enemies on the 8 cells around it for ${s.shellSplashPercent}%.</p></div>`,
         ],
       },
     ]],
@@ -174,7 +172,7 @@ function changes(c, s) {
       s.scoreNetWorth && {
         title: 'Score what you own',
         body: [
-          table(['Score part', 'Now', 'Spring'], [
+          table(['Score part', 'Classic', 'Spring'], [
             ['Destruction: what you flattened', '✓', '✓'],
             ['Survival: your units and buildings', '✓', '✓'],
             [`Every ${say('bit of ore', 'grub')} you ever dug`, '✓', 'tiebreak'],
@@ -199,18 +197,17 @@ export function mountSpring(root) {
         <article class="spring-page">
           <header class="sp-band">
             <p class="sp-eyebrow">${GAME} · Spring 2027</p>
-            <h1>${live ? 'The spring rules' : 'New rules for the spring'}</h1>
+            <h1>The spring rules</h1>
             <p class="sp-lede">${rolloutLine(sets)}</p>
-            <p class="sp-draft">Draft · the numbers may still change before the season</p>
-            ${live ? '' : html`<p>Try them now: choose <b>Spring 2027 (draft)</b> under Rules when you start an exhibition on the
-              <a href="#/">home page</a> or host a match from your <a href="#/account">account</a>.</p>`}
+            <p>Choose the rules when you start an exhibition on the <a href="#/">home page</a> or host a match from
+              your <a href="#/account">account</a>. Below: what differs from Classic.</p>
           </header>
           ${changes(classic, spring).map(([heading, sub, cards]) => html`
             <section>
               <h2>${heading} <small>${sub}</small></h2>
               <div class="sp-grid">
                 ${cards.map((card) => html`<div class="sp-card">
-                  <span class="sp-chip${card.fresh ? ' new' : ''}">${card.fresh ? 'New in December' : 'Spring 2027'}</span>
+                  <span class="sp-chip">Spring 2027</span>
                   <h3>${card.title}</h3>
                   ${card.body}
                 </div>`)}
@@ -221,9 +218,9 @@ export function mountSpring(root) {
             <ul>
               <li>The API stays at <code>/api/v1</code> and every command works the same.</li>
               <li>Read the numbers for the match you’re in from <code>GET /api/v1/matches/{id}/rules</code>, not <code>/api/v1/rules</code>: a match can be played under either rule set.</li>
-              <li>To opt a match in, send <code>"settings": { "rules": "${SPRING}" }</code> when you create it. <code>GET /api/v1/rulesets</code> lists the choices.</li>
-              <li>New in the rules: <code>counters</code> (who hits whom harder), <code>towerSplashPercent</code>, <code>shellSplashPercent</code>, <code>cellCapacity</code> and each unit’s <code>occupancy</code>.</li>
-              <li>New in state: a worker waiting its turn to dig shows activity <code>Waiting</code>; a farm has <code>grubs</code> left; scores have a <code>bank</code>.</li>
+              <li>To choose for a match, send <code>"settings": { "rules": "${live ? 'classic' : SPRING}" }</code> when you create it. <code>GET /api/v1/rulesets</code> lists the choices.</li>
+              <li>In the rules, and not under Classic: <code>counters</code> (who hits whom harder), <code>towerSplashPercent</code>, <code>shellSplashPercent</code>, <code>cellCapacity</code> and each unit’s <code>occupancy</code>.</li>
+              <li>In state: a worker waiting its turn to dig shows activity <code>Waiting</code>; a farm has <code>grubs</code> left; scores have a <code>bank</code>.</li>
             </ul>
             <p class="small muted">The <a href="#/api">API page</a> has every call.</p>
           </aside>

@@ -1,6 +1,6 @@
 // The rule sets a match can be played under (GET /api/v1/rulesets): the picker on the forms that start a
 // match (exhibitions, hosted matches; the choice goes out as the match setting `rules`), and where the
-// move from classic to the spring rules stands, for the home page notice and #/spring-rules.
+// rule set new matches are played under, for #/spring-rules.
 import { api, html } from './util.js';
 
 let loading = null;
@@ -15,10 +15,10 @@ export function ruleSets() {
 export const SPRING = 'spring-draft';
 export const springIsDefault = (sets) => Boolean(sets?.find((r) => r.name === SPRING)?.isDefault);
 
-/** One line on where the switch stands. */
+/** One line on which rule set a new match gets. */
 export const rolloutLine = (sets) => (springIsDefault(sets)
-  ? 'The spring rules are now the default for new matches. Classic is still there under Rules when you start one.'
-  : 'The next regular season match is the last one played under the classic rules. After it, new matches use the spring rules.');
+  ? 'New matches are played under these rules. Classic is still there under Rules when you start one.'
+  : 'New matches are played under Classic unless you choose Spring 2027 under Rules when you start one.');
 
 /** A labeled <select name="rules">, filled in by fillRules once the server says which rule sets it has. */
 export function rulesField(id) {

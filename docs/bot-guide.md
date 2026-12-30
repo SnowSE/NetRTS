@@ -389,7 +389,7 @@ already in range; workers never attack unless ordered.
 **Each tick runs in this order:** your queued commands → production & research → unit behavior
 and movement → shells due this tick land → combat → deaths → elimination & victory checks.
 
-### Rule sets (the spring 2027 draft)
+### Rule sets (classic and spring 2027)
 
 Everything above is the **classic** rule set. A match can be played under another one: pass its name as
 the match setting `rules` when you create a match or exhibition (`"settings": { "rules": "spring-draft" }`).
@@ -398,7 +398,7 @@ summary's `rules` says which one a match plays, and **`GET /api/v1/matches/{id}/
 numbers in the same shape as `GET /api/v1/rules`. Read the match's rules, not the server's, and your bot
 plays either. Commands don't change; the new mechanics show up as extra fields, left out under classic:
 
-| Field in the rules | Spring draft | What it does |
+| Field in the rules | Spring 2027 | What it does |
 |---|---|---|
 | `cellCapacity`, each unit's `occupancy` | 9; Worker 2, Soldier 1, Archer 1, Scout 2, Trebuchet 9 | Every unit, walking or standing, takes its occupancy of the 9 points of the cell it ends each tick in. First in keeps the cell; a unit that ends a tick where there isn't room is bumped to the nearest cell that has some (a walking one, toward where it's going), so armies spread out on the march. (A scout, which moves 2 cells a tick, can dash across a full cell without stopping in it.) When players' units arrive together and don't all fit, they take turns, one per player, starting one player further round each time that happens. New units appear in the nearest cell with room. |
 | `minersPerEdge` | 2 | At most 2 workers dig from one cell beside a patch or farm at once (the cell's limit, shared by every patch it touches); others there wait (`activity: "Waiting"`). A worker leaving to drop off gives up its spot at once. Workers sent to a patch pick a cell with a free spot. A worker bumped from beside its patch looks within its vision for a free spot, and goes idle (with a `CommandFailed` event) if there is none. |

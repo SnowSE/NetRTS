@@ -42,7 +42,7 @@ function extras(rules, others) {
   }
   return out;
 }
-/** " · Spring 2027 (draft) only" for a building or upgrade the server's own rules don't have; else "". */
+/** " · Spring 2027 only" for a building or upgrade the server's own rules don't have; else "". */
 export const onlyIn = (type) => (EXTRA.onlyIn[type] ? ` · ${EXTRA.onlyIn[type].join(', ')} only` : '');
 /** The counters a program may meet: { title (null when the server's own rules have them), list }, or null. */
 export const COUNTERS = () => EXTRA.counters;

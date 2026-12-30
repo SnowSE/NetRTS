@@ -1863,12 +1863,6 @@ a.owner:hover { text-decoration: underline; }
   .apidocs-bar .segmented label { padding: 8px 6px; }
 }
 
-/* The spring rules: the home page notice and #/spring-rules. */
-.rules-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; border: 2px solid var(--ink); background: var(--panel); padding: 18px 22px; margin: 0 0 32px; }
-.rules-notice > div { flex: 1 1 420px; min-width: 0; }
-.rules-notice h2 { margin: 2px 0 6px; }
-.rules-notice p { margin: 0; }
-.kicker { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 /* #/spring-rules: a rulebook sheet. A blue masthead, then a card per change, each with a small picture. */
 .spring-page {
   --sp-blue: var(--brand, #1f4e9e);
@@ -1887,7 +1881,6 @@ a.owner:hover { text-decoration: underline; }
 .sp-band a { color: #fff; font-weight: 700; }
 .sp-eyebrow { font-family: var(--sp-data); font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.85; }
 .sp-lede { font-size: 1.1rem; }
-.sp-draft { justify-self: start; background: var(--sp-orange); color: var(--sp-on-orange); font-weight: 700; font-size: 0.85rem; padding: 4px 12px; border-radius: var(--radius-m); }
 .spring-page section > h2 { font-family: var(--sp-display); font-size: 1.6rem; margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .spring-page section > h2 small { font-family: var(--font); font-size: 0.9rem; font-weight: 400; color: var(--muted); }
 .sp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
@@ -1895,7 +1888,6 @@ a.owner:hover { text-decoration: underline; }
 .sp-card h3 { margin: 0; font-size: 1.15rem; line-height: 1.3; }
 .sp-card p { margin: 0; }
 .sp-chip { justify-self: start; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 8px; border-radius: var(--radius-s); background: var(--sp-blue-soft); color: var(--brand-hi, var(--sp-blue)); }
-.sp-chip.new { background: var(--sp-orange); color: var(--sp-on-orange); }
 .sp-legend { font-size: 0.82rem; color: var(--muted); }
 .spring-page .num { font-family: var(--sp-data); font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
 .sp-was { color: var(--muted); text-decoration: line-through; font-family: var(--sp-data); }

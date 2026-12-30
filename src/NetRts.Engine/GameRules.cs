@@ -50,7 +50,7 @@ public sealed record RuleSet
 {
     public required string Name { get; init; }
 
-    /// <summary>What people call it, e.g. "Spring 2027 draft". Not part of <see cref="Version"/>.</summary>
+    /// <summary>What people call it, e.g. "Spring 2027". Not part of <see cref="Version"/>.</summary>
     public string Title { get; init; } = "";
 
     public int StartingResources { get; init; } = GameRules.StartingResources;
@@ -417,7 +417,7 @@ public static class GameRules
         return rules with
         {
             Name = "spring-draft",
-            Title = "Spring 2027 (draft)",
+            Title = "Spring 2027",
             FortifyBonusPerTier = 2,
             SpoilsPercent = 50,
             ShellSplashPercent = 50,
