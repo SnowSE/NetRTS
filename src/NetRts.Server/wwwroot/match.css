@@ -203,3 +203,47 @@
 .minimap { --terrain-open: #1b2620; --terrain-rock: #5d564a; --ore: #e0a63c; --fog: rgba(6, 9, 11, 0.62); --outline: #05080a; }
 .map-frame.is-3d .minimap-field { border: 1px solid var(--hud-line); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 10px 30px rgba(0, 0, 0, 0.5); }
 .map-frame.is-3d .minimap-fold { background: var(--hud-bg); border-color: var(--hud-edge-mid); backdrop-filter: blur(10px); }
+
+/* Broadcast mode (matchbroadcast.js): the 3D view for a projector, with only what a TV broadcast lays over it. */
+.broadcast { position: absolute; inset: 0; z-index: 5; pointer-events: none; color: #f6f8f7; font-size: clamp(1rem, 1.5vw, 1.7rem); }
+.map-frame.is-broadcast :is(.map-controls, .fs-panel, .fs-strip, .minimap, .replay-bar, .sound-panel, .result-pill, .unit-card, .map-help) { display: none !important; }
+.map-frame.is-broadcast { cursor: none; }
+.map-frame.is-broadcast.bc-awake { cursor: auto; }
+.bc-top { position: absolute; top: 1.2vh; left: 1.2vw; right: 1.2vw; display: flex; align-items: stretch; gap: 0.8em; }
+.bc-cards { flex: 1; display: flex; gap: 0.5em; min-width: 0; }
+.bc-card {
+  flex: 1 1 0; min-width: 0; max-width: 22em; display: flex; align-items: baseline; justify-content: space-between; gap: 0.6em;
+  padding: 0.35em 0.7em; background: rgba(8, 12, 15, 0.84); border: 1px solid rgba(226, 233, 232, 0.14);
+  border-top: 0.28em solid var(--pc); border-radius: var(--radius-s); transition: opacity 0.6s ease;
+}
+.bc-card.lead { box-shadow: 0 0 0 1px var(--pc), 0 0 1.2em -0.3em var(--pc); }
+.bc-card.out { opacity: 0.45; }
+.bc-card.out .bc-name { text-decoration: line-through; }
+.bc-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-score { font-variant-numeric: tabular-nums; font-size: 1.15em; }
+.bc-clock {
+  display: grid; place-items: center; padding: 0.35em 0.8em; background: rgba(8, 12, 15, 0.84); border: 1px solid rgba(226, 233, 232, 0.14);
+  border-radius: var(--radius-s); font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap;
+}
+/* Who is winning: each player's share of all the points. The overshoot is the lurch when a fight goes badly. */
+.bc-bar {
+  position: absolute; top: calc(1.2vh + 2.9em); left: 1.2vw; right: 1.2vw; height: 0.55em; display: flex;
+  background: rgba(8, 12, 15, 0.84); border: 1px solid rgba(226, 233, 232, 0.14); border-radius: 0.3em; overflow: hidden;
+}
+.bc-seg { flex: 1 1 0; min-width: 0; background: var(--pc); transition: flex-grow 0.9s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.bc-seg + .bc-seg { box-shadow: inset 2px 0 0 rgba(5, 8, 10, 0.9); }
+.bc-seg.out { opacity: 0.35; }
+.bc-bar.bc-duel::after { content: ""; position: absolute; left: 50%; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: #fff; mix-blend-mode: difference; }
+.bc-exit {
+  position: absolute; right: 1.2vw; bottom: 1.6vh; pointer-events: auto; font-size: 0.85rem; padding: 6px 12px;
+  background: rgba(8, 12, 15, 0.86); color: #f6f8f7; border: 1px solid rgba(226, 233, 232, 0.3); border-radius: var(--radius-s);
+  opacity: 0; transition: opacity 0.25s ease;
+}
+.map-frame.bc-awake .bc-exit, .bc-exit:focus-visible { opacity: 1; }
+/* The commentary as lower thirds: the view's own captions, bottom left, big enough for the back row. */
+.map-frame.is-broadcast .map3d-captions { left: 3vw; bottom: 9vh; transform: none; width: min(60vw, 1100px); justify-items: start; z-index: 5; }
+.map-frame.is-broadcast .map3d-captions .cap {
+  font-size: clamp(1.1rem, 1.9vw, 2.2rem); padding: 0.3em 0.8em; text-align: left; border: 0; border-left: 0.25em solid #e0a63c;
+  border-radius: 0; background: linear-gradient(90deg, rgba(8, 12, 15, 0.92), rgba(8, 12, 15, 0.7));
+}
+@media (prefers-reduced-motion: reduce) { .bc-seg, .bc-card, .bc-exit { transition: none; } }

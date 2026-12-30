@@ -75,6 +75,7 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | The match page's minimap, replay-bar marks, graphs, end screen and intro | `wwwroot/matchminimap.js`, `matchreplaybar.js` + `matchmoments.js`, `matchseries.js` + `matchgraph.js`, `matchend.js` + `matchstory.js`, `matchintro.js` | `spectate.js` mounts them; their styles are `match.css` |
 | A page's own stylesheet (added once, awaited before the page shows) | `wwwroot/util.js` `pageStyles` | the match page, Block Bot's canvas, Stats, the Pick-up Game |
 | Clock, progress bar, building details | `wwwroot/matchui.js` | |
+| Broadcast mode for a projector (name cards, who's-winning bar, clock, captions as lower thirds; B or `?broadcast=1`) | `wwwroot/matchbroadcast.js` `matchBroadcast` | `spectate.js` mounts it; styles are `.is-broadcast` in `match.css` |
 | Block Bot rule editing (sessions, saving, limits, moves, undo/redo) | `wwwroot/blocks/editor-core.js` `EditorCore` | the styles extend it: cards `rule-editor.js`, drag-and-drop `block-editor.js`, and the cockpit's phone Rules tab `phone-editor.js`, picked in `editors.js` |
 | Block Bot block words, inputs and choices | `wwwroot/blocks/editor-parts.js` | both editor styles draw from it |
 | A rule in plain English (titles, "when" lines, icons, art) | `wwwroot/blocks/rule-words.js` | the phone Rules list, its rule sheet (`phone-sheet.js`) and the result screen |
