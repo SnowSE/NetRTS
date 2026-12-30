@@ -16,7 +16,7 @@ const C = {
   roofGray: col('#7d8288'), roofDark: col('#4f4a46'), shingle: col('#5a4636'), metal: col('#b9bec4'),
   glass: col('#36414d'), trim: col('#f1eee6'), brick: col('#9b4f3a'), lawn: col('#5d8a3a'), path: col('#cbbf9f'),
   pine: col('#2f5a3a'), pineLight: col('#3f6e44'), poplar: col('#5b8a3c'), trunk: col('#5a4030'),
-  bone: col('#efe5cf'), boneShade: col('#d9cdb2'), white: col('#f3f1ea'), turkey: col('#f4f1ea'), wattle: col('#c8302a'),
+  bone: col('#efe5cf'), boneShade: col('#d9cdb2'), white: col('#f3f1ea'),
   fence: col('#e9e4d8'), terrace: col('#7d6b52'), wood: col('#8a6440'), signRed: col('#7a2a2a'), sand: col('#c9b78f'),
 };
 
@@ -80,6 +80,14 @@ export function buildLandmarks(terrain) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
+    if (extra.head) {   // a part that turns by itself: the mammoth's skull (whimsy.js turns it)
+      const head = new THREE.Mesh(bakeShade(extra.head.geometry, { ground: false }), mat);
+      head.position.fromArray(extra.head.at);
+      head.castShadow = true;
+      mesh.add(head);
+      terrain.watcher = head;
+    }
+    if (extra.flock) terrain.flock = { mesh, scale: SCALE, birds: extra.flock };
     if (extra.water) {
       const water = new THREE.Mesh(extra.water, waterMaterial(terrain.uniforms));
       water.position.set(site.x, y + extra.waterY * SCALE, site.z);
@@ -207,13 +215,15 @@ function mammoth(b) {
     b.add(ball(0.065, 0), C.boneShade, { at: [x, y0 + 0.5, z] });
   }
   b.add(box(0.3, 0.3, 0.6), C.boneShade, { at: [-0.85, y0 + 1.12, 0.4] });
-  b.add(ball(0.27, 1), C.bone, { at: [1.0, y0 + 1.42, 0.4], scale: [1.1, 1.05, 0.9] });
-  b.add(box(0.2, 0.12, 0.3), C.boneShade, { at: [1.12, y0 + 1.17, 0.4] });
+  // The skull, the jaw and the tusks are a piece of their own, measured from the neck it turns on.
+  const head = new Builder();
+  head.add(ball(0.27, 1), C.bone, { at: [0.22, 0.12, 0], scale: [1.1, 1.05, 0.9] });
+  head.add(box(0.2, 0.12, 0.3), C.boneShade, { at: [0.34, -0.13, 0] });
   for (const side of [-1, 1]) {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(1.12, y0 + 1.2, 0.4 + side * 0.12), new THREE.Vector3(1.45, y0 + 0.85, 0.4 + side * 0.24),
-      new THREE.Vector3(1.8, y0 + 0.9, 0.4 + side * 0.2), new THREE.Vector3(1.9, y0 + 1.25, 0.4 + side * 0.04)]);
-    b.add(new THREE.TubeGeometry(curve, 12, 0.045, 5), C.bone);
+      new THREE.Vector3(0.34, -0.1, side * 0.12), new THREE.Vector3(0.67, -0.45, side * 0.24),
+      new THREE.Vector3(1.02, -0.4, side * 0.2), new THREE.Vector3(1.12, -0.05, side * 0.04)]);
+    head.add(new THREE.TubeGeometry(curve, 12, 0.045, 5), C.bone);
   }
   // The museum: a low brick building behind.
   b.add(box(2.4, 0.75, 1.0), C.brick, { at: [0, 0.37, -1.3] });
@@ -221,7 +231,7 @@ function mammoth(b) {
   for (let i = -3; i <= 3; i++) b.add(box(0.18, 0.28, 0.02), C.glass, { at: [i * 0.32, 0.4, -0.79] });
   b.add(box(0.3, 0.4, 0.02), C.wood, { at: [1.0, 0.2, -0.79] });
   for (const [x, z] of [[-2.0, 1.4], [2.1, -1.5], [-2.1, -1.4], [2.2, 1.3]]) poplar(b, x, z, 1.1);
-  return { top: 2.2 };
+  return { top: 2.2, head: { geometry: head.build(), at: [0.78, y0 + 1.3, 0.4] } };
 }
 
 /**
@@ -258,20 +268,16 @@ function turkeyFarm(b) {
     b.add(cyl(0.22, 0.22, 1.1, 10), C.metal, { at: [x, 0.55, z] });
     b.add(cone(0.24, 0.22, 10), C.metal, { at: [x, 1.21, z] });
   }
-  // The yard and its flock.
+  // The yard and its flock: where each bird stands and which way it faces (whimsy.js draws them).
   let seed = 11;
   const r = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
-  for (let i = 0; i < 46; i++) {
-    const x = -1.9 + r() * 3.6, z = 1.25 + r() * 0.85, yaw = r() * Math.PI * 2;
-    b.add(ball(0.055, 0), C.turkey, { at: [x, 0.07, z], scale: [1.3, 1, 1] });
-    b.add(ball(0.025, 0), C.wattle, { at: [x + Math.sin(yaw) * 0.06, 0.12, z + Math.cos(yaw) * 0.06] });
-  }
+  const flock = Array.from({ length: 46 }, () => [-1.9 + r() * 3.6, 1.25 + r() * 0.85, r() * Math.PI * 2]);
   fenceLine(b, -2.1, 1.1, 2.0, 1.1);
   fenceLine(b, -2.1, 2.25, 2.0, 2.25);
   fenceLine(b, -2.1, 1.1, -2.1, 2.25);
   fenceLine(b, 2.0, 1.1, 2.0, 2.25);
   for (const x of [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5]) poplar(b, x, -2.2, 1.0);
-  return { top: 1.5 };
+  return { top: 1.5, flock };
 }
 
 /**

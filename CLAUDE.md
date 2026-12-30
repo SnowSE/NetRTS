@@ -79,6 +79,8 @@ Before adding a list, name table, constant or helper, find its owner here and us
 | Clock, progress bar, building details | `wwwroot/matchui.js` | |
 | The match page's Sound panel (volumes, music that follows the fight, captions) | `wwwroot/matchsound.js` `soundPanel` | the settings themselves are `3d/audio.js` |
 | The play of the game (a replay's biggest moment once more before the end screen) | `wwwroot/matchhighlight.js` | which moment: `playOf`, from `matchmoments.js`; `spectate.js` `showHighlight` starts it |
+| One-click clips (the last seconds of the 3D view as a video; two recorders a step apart; C) | `wwwroot/matchclip.js` `matchClip` | the picture comes from `View3D.afterFrame`; `spectate.js` mounts it |
+| Small touches for whoever looks closely (sleeping workers, parking tickets, hats, flies, the mammoth, the turkeys) | `wwwroot/3d/whimsy.js` `updateWhimsy` | the things it puts down are `3d/props.js`; a worker's sitting and lying is `rest` in `3d/unitframe.js` |
 | Guard tower fire, and the range square for the tower under the cursor | `wwwroot/3d/towers.js` | which shots, and the reach: `wwwroot/towershots.js` |
 | Broadcast mode for a projector (name cards, who's-winning bar, clock, captions as lower thirds; B or `?broadcast=1`) | `wwwroot/matchbroadcast.js` `matchBroadcast` | `spectate.js` mounts it; styles are `.is-broadcast` in `match.css` |
 | Block Bot rule editing (sessions, saving, limits, moves, undo/redo) | `wwwroot/blocks/editor-core.js` `EditorCore` | the styles extend it: cards `rule-editor.js`, drag-and-drop `block-editor.js`, and the cockpit's phone Rules tab `phone-editor.js`, picked in `editors.js` |

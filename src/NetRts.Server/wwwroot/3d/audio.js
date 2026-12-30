@@ -464,7 +464,7 @@ function noiseBuffer(ctx) {
 // ---------------------------------------------------------------- sound effects
 
 /** The shortest gap between two of the same effect, in seconds: a big fight shouldn't be a roar. */
-const SFX_GAP = { sword: 0.05, arrow: 0.045, arrowHit: 0.05, mine: 0.07, hammer: 0.08, chip: 0.06, death: 0.06, spawn: 0.08, tower: 0.08, blast: 0.07, explosion: 0.15, explosionBig: 0.2, collapse: 0.4, squib: 0.08, slab: 0.12, clatter: 0.3, bell: 0.5, firework: 0.12, complete: 0.3, siege: 0.1, cannon: 0.1, shellHit: 0.08 };
+const SFX_GAP = { sword: 0.05, arrow: 0.045, arrowHit: 0.05, mine: 0.07, hammer: 0.08, chip: 0.06, death: 0.06, spawn: 0.08, tower: 0.08, blast: 0.07, explosion: 0.15, explosionBig: 0.2, collapse: 0.4, squib: 0.08, slab: 0.12, clatter: 0.3, bell: 0.5, firework: 0.12, wail: 3, gobble: 2, complete: 0.3, siege: 0.1, cannon: 0.1, shellHit: 0.08 };
 
 class ChipSfx {
   constructor(ctx, out) {
@@ -551,6 +551,15 @@ class ChipSfx {
       case 'spawn':
         [523, 659, 784].forEach((f, i) => this.tone(out, t + i * 0.045, this.thin, f, f, 0.045, 0.1));
         return 0.16;
+      case 'wail':
+        // One in a hundred goes out like this: up, held, and a long way down.
+        this.tone(out, t, this.thin, v(900), 1500, 0.14, 0.13);
+        this.tone(out, t + 0.14, this.thin, 1500, 1380, 0.3, 0.13);
+        this.tone(out, t + 0.44, this.thin, 1380, 420, 0.75, 0.12);
+        return 1.2;
+      case 'gobble':
+        for (let i = 0; i < 7; i++) this.tone(out, t + i * 0.055, this.square, v(880 - i * 45), 520, 0.04, 0.07);
+        return 0.42;
       case 'complete':
         [523, 659, 784, 1047].forEach((f, i) => this.tone(out, t + i * 0.07, this.square, f, f, i === 3 ? 0.22 : 0.07, 0.12));
         return 0.45;

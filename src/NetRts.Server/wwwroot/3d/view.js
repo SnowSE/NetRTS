@@ -25,6 +25,7 @@ import { directorSpot } from './director.js';
 import { Instances } from './instances.js';
 import { updateShells, updateBuildings, updateRuins } from './buildingframe.js';
 import { updateCustoms } from './customs.js';
+import { updateWhimsy } from './whimsy.js';
 import { enemyFinder, unitRecord, updateUnits } from './unitframe.js';
 import { Formation } from './formation.js';
 import { Crowd } from './crowd.js';
@@ -613,6 +614,7 @@ export class View3D {
     updateShells(this, now);
     updateBuildings(this, now, gameDt);
     updateCustoms(this, now, gameDt);
+    updateWhimsy(this, now, gameDt);
     this.effects.update(gameDt);
     this.terrain.marks.update(dt);
     this.terrain.grass.update(this.camera);
@@ -626,6 +628,7 @@ export class View3D {
     if (far !== this.workFar) { this.workFar = far; this.labels.domElement.classList.toggle('work-far', far); }
     this.labels.render(this.tags, this.camera);
     this.pace.update();
+    this.afterFrame?.();   // the picture is whole: matchclip.js copies it
   }
 
   /**

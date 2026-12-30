@@ -214,6 +214,14 @@
 .potg span { font-size: 0.9rem; }
 .potg small { font-size: 0.75rem; opacity: 0.7; }
 .map-frame.potg-on :is(.map3d-captions, .result-pill) { visibility: hidden; }
+
+/* One-click clips (matchclip.js): what it just did, said over the view, and a dot on the button while it keeps the last seconds. */
+.clip-note {
+  position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 4; pointer-events: none; max-width: min(90%, 46ch);
+  padding: 8px 14px; border-radius: var(--radius-s); background: rgba(8, 12, 15, 0.86); color: #f6f8f7;
+  border: 1px solid rgba(226, 233, 232, 0.18); font-size: 0.85rem; text-align: center;
+}
+#clip.recording::before { content: ''; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.4em; border-radius: 50%; background: #e5484d; vertical-align: 0.05em; }
 /* Broadcast mode (matchbroadcast.js): the 3D view for a projector, with only what a TV broadcast lays over it. */
 .broadcast { position: absolute; inset: 0; z-index: 5; pointer-events: none; color: #f6f8f7; font-size: clamp(1rem, 1.5vw, 1.7rem); }
 .map-frame.is-broadcast :is(.map-controls, .fs-panel, .fs-strip, .minimap, .replay-bar, .sound-panel, .result-pill, .map3d-card) { display: none !important; }

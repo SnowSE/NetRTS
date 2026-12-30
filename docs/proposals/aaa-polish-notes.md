@@ -119,8 +119,22 @@ Paid back: the Sound panel moved out of `spectate.js` (`matchsound.js`) and the 
 `MatchShowTests` runs what these modules decide under node: the highlight's choice, the music's ear,
 the day's light, the scars' budget.
 
+Two more went in on the 30th:
+
+- **One-click clips** (`matchclip.js`). Clip, or C, saves the last 12 to 24 seconds of the 3D view as a
+  720p video with the players and the tick along the bottom: mp4 where the browser records it (Chrome
+  does), else webm. Two recorders run a step apart, because a recording can't be cut afterward. Nothing
+  records until Clip has been clicked once on a device. No sound in a clip yet.
+- **Small touches** (`3d/whimsy.js`, drawn with `3d/props.js`), all read off the frames: a worker idle
+  for 30 ticks sits and after 80 lies down and sleeps; a Snow Mobile parked for 60 gets a ticket; scouts
+  of two teams that pass without fighting tip their hats; one unit in a hundred goes down with a long
+  cry; whoever knocks down a Compost Heap takes its flies; a Makerspace studying after dark has a screen
+  lit and a pizza box outside; coffee steams from Housing in the last hundred ticks; the Fairview mammoth
+  turns its skull toward the fighting and Moroni's turkeys bolt from a blast nearby.
+
 ### Still open
 
+- **The two new sounds (the long cry, the turkeys) have not been heard** either.
 - **The music has not been heard by a person.** It runs, follows a fight and makes no errors; whether
   it sounds good, and whether it should be on by default, is for someone with speakers.
 - **Play of the game** restores an orbit camera after fly or follow instead of the view the viewer had.

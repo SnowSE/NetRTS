@@ -5,8 +5,8 @@ namespace NetRts.Server.Tests;
 
 /// <summary>
 /// What the match page puts on for a crowd, run under node: which moment the play of the game shows again,
-/// how loud the music thinks a tick is, the light across a match day, and the scars' budget. The pieces
-/// that draw need a browser; what they decide doesn't.
+/// how loud the music thinks a tick is, the light across a match day, the scars' budget, when an idle
+/// worker lies down, and what a clip is called. The pieces that draw need a browser; what they decide doesn't.
 /// </summary>
 public partial class MatchShowTests
 {
@@ -14,7 +14,8 @@ public partial class MatchShowTests
 
     /// <summary>
     /// Runs a script with load(path) to import one of the site's modules. "three" goes where the page's own
-    /// import map sends it, and there is just enough of a document for lore.js to read the brand from.
+    /// import map sends it, and there is just enough of a document for lore.js to read the brand from and
+    /// for a texture to be drawn on.
     /// </summary>
     private static JsonElement Node(string script)
     {
@@ -29,7 +30,8 @@ public partial class MatchShowTests
                 }
                 return n(s, c);
               }`));
-            globalThis.document = { documentElement: { dataset: {} } };
+            const paper = new Proxy({}, { get: () => () => ({}), set: () => true });   // a canvas nobody looks at
+            globalThis.document = { documentElement: { dataset: {} }, createElement: () => ({ getContext: () => paper }) };
             const load = (path) => import(new URL(path, root).href);
 
             """;
@@ -156,5 +158,77 @@ public partial class MatchShowTests
         Assert.Equal(0, At("cleared"));
         Assert.Equal(0, At("twoDeaths"));     // a death or two leaves nothing
         Assert.Equal(1, At("threeDeaths"));   // the third in the same patch stains the ground
+    }
+
+    [Fact]
+    public void A_worker_long_out_of_work_sits_then_lies_down_and_a_seek_wakes_it()
+    {
+        var r = Node("""
+            const THREE = await import('three');
+            const { updateWhimsy } = await load('3d/whimsy.js');
+            const worker = { id: 7, owner: 0, type: 'Worker', x: 5, y: 5, activity: 'Idle' };
+            const van = { id: 8, owner: 0, type: 'Trebuchet', x: 9, y: 9, activity: 'Idle' };
+            const record = (u) => ({ id: u.id, u, pos: { x: u.x, z: u.y }, scale: 1, yaw: 0, rest: 0, down: 0, bornT: -Infinity });
+            const view = {
+              scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), badger: true, vision: null, lag: 0, unitScale: 1, farScale: 1, buildingScale: 1,
+              units: new Map([[7, record(worker)], [8, record(van)]]), buildings: new Map(), formics: new Set(), hotspots: [],
+              terrain: { groundAt: () => 0, heightAt: () => 0 }, mood: { windows: 0 },
+              now: () => 0, unitDef: (u) => ({ height: 0.5, vehicle: u.type === 'Trebuchet' }), hotspot: () => null, later: (fn) => fn(), sound() {},
+            };
+            const at = (tick, change = {}) => {
+              Object.assign(worker, change);
+              view.state = { tick, maxTicks: 1800, units: [worker, van], buildings: [] };
+              updateWhimsy(view, tick * 100, 0.1);
+              return view.units.get(7).rest;
+            };
+            const out = { rest: {}, ticket: {} };
+            for (let tick = 100; tick <= 200; tick++) {
+              const rest = at(tick);
+              if ([100, 129, 130, 179, 180].includes(tick)) out.rest[tick] = rest;
+              if ([159, 160].includes(tick)) out.ticket[tick] = view.whimsy.ticketed.length;
+            }
+            out.sleepers = view.whimsy.sleepers.length;
+            out.moved = at(201, { x: 6, activity: 'Moving' });
+            out.idleAgain = at(202, { activity: 'Idle' });
+            for (let tick = 203; tick <= 300; tick++) at(tick);
+            out.asleepAgain = view.units.get(7).rest;
+            out.afterSeek = at(50);
+            console.log(JSON.stringify(out));
+            """);
+
+        int Rest(string tick) => r.GetProperty("rest").GetProperty(tick).GetInt32();
+        Assert.Equal(0, Rest("100"));
+        Assert.Equal(0, Rest("129"));
+        Assert.Equal(1, Rest("130"));   // thirty ticks idle: it sits
+        Assert.Equal(1, Rest("179"));
+        Assert.Equal(2, Rest("180"));   // eighty: it lies down
+        Assert.Equal(1, r.GetProperty("sleepers").GetInt32());
+        Assert.Equal(0, r.GetProperty("ticket").GetProperty("159").GetInt32());
+        Assert.Equal(1, r.GetProperty("ticket").GetProperty("160").GetInt32());   // a Snow Mobile parked for sixty ticks
+        Assert.Equal(0, r.GetProperty("moved").GetInt32());
+        Assert.Equal(0, r.GetProperty("idleAgain").GetInt32());
+        Assert.Equal(2, r.GetProperty("asleepAgain").GetInt32());
+        Assert.Equal(0, r.GetProperty("afterSeek").GetInt32());   // a jump through the replay: nobody has been idle
+    }
+
+    [Fact]
+    public void A_clip_is_named_for_its_match_and_tick()
+    {
+        var r = Node("""
+            const { clipName, clipType } = await load('matchclip.js');
+            console.log(JSON.stringify({
+              plain: clipName('Honey Badger vs The Formics', 440),
+              long: clipName('Honey Badger vs The Formics vs Grub Hoarder vs Honey Badger 2', 480),
+              odd: clipName('  ¡Brawl! #3  ', 7),
+              none: clipName('', undefined),
+              recorder: clipType(),
+            }));
+            """);
+
+        Assert.Equal("honey-badger-vs-the-formics-tick-440", r.GetProperty("plain").GetString());
+        Assert.Equal("honey-badger-vs-the-formics-vs-grub-hoarder-vs-honey-badger-tick-480", r.GetProperty("long").GetString());
+        Assert.Equal("brawl-3-tick-7", r.GetProperty("odd").GetString());
+        Assert.EndsWith("-tick-0", r.GetProperty("none").GetString());
+        Assert.Equal(JsonValueKind.Null, r.GetProperty("recorder").ValueKind);   // nothing to record with here: the page says so
     }
 }

@@ -68,6 +68,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
             <button type="button" id="key" aria-expanded="false" aria-controls="map-legend" title="What the map's symbols mean">Key</button>
             <button type="button" id="fullscreen" aria-pressed="false" title="Full screen (G)">Full screen</button>
             <button type="button" id="broadcast" title="For a projector: full screen, the director's camera, scores and commentary (B)">Broadcast</button>
+            <button type="button" id="clip" aria-pressed="false" title="Save the last seconds of the 3D view as a video (C). The first click turns it on." hidden>Clip</button>
           </div>
         </div>
         <div class="replay-bar" id="replay" role="group" aria-label="Replay" hidden></div>
@@ -318,6 +319,9 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
     const broadcast = m.matchBroadcast(frame, { scope, get: () => ({ state, summary, result, view3d }), set3d: (on) => set3d(on, { remember: false }), isFull, setFull });
     $('broadcast').addEventListener('click', broadcast.toggle);
   }, () => {});
+  import('./matchclip.js').then((m) => {
+    if (scope.alive) m.matchClip({ scope, frame, button: $('clip'), get: () => ({ view3d, is3d, title: headerKey.split('|')[0], tick: state?.tick }) });
+  }, () => {});
   // Each full-screen panel collapses to its title bar, and the choice is remembered on this device.
   const setPanel = (toggle, open) => {
     toggle.setAttribute('aria-expanded', String(open));
@@ -425,7 +429,7 @@ export function mountSpectate(root, matchKey, { tick: startTick = 0 } = {}) {
     // The director's cut: full screen, the panels make way for the film and a line of scores (styles.css).
     if (frame.classList.toggle('is-cinema', is3d && view3d?.mode === 'director') !== cinema) { cinema = !cinema; renderPlayers(true); }
     keyBtn.hidden = is3d;
-    for (const b of [flyBtn, gridBtn, qualityBtn, $('light3d'), soundBtn]) b.hidden = !is3d;
+    for (const b of [flyBtn, gridBtn, qualityBtn, $('light3d'), soundBtn, $('clip')]) b.hidden = !is3d;
     if (!is3d) showSoundPanel(false);
     for (const id of ['zoom-in', 'zoom-out', 'zoom-fit', 'follow']) $(id).hidden = false;
     $('map-help').hidden = is3d;

@@ -66,6 +66,7 @@ export function unitRecord(u, bornT) {
     id: u.id, u, path: [], pos: null, scale: 1, tx: 0, tz: 0, bornT, deathT: null, deathFx: false,
     yaw: (u.owner * 1.7) % (Math.PI * 2), unseen: false, idleT: 0, walk: u.id, leg: 0, arm: 0, raise: 0, rumble: 0,
     work: Math.random(), lastBlow: -1e9, atk, lastAtk: Math.floor(atk - 0.5),
+    rest: 0, down: 0,   // whimsy.js: 1 to sit, 2 to lie down; and how far down it is by now
     tgt: null, aim: null, fireT: null, hitT: -1e9, strikeT: -1e9, hitFrom: null, markX: null, markZ: null, markDt: 0,
   };
 }
@@ -319,6 +320,15 @@ export function updateUnits(view, now, dt) {
       y += d.hop * 0.12 * view.unitScale;
       pitch = 0;
       if (!vehicle) { chop = d.arms; legGoal = 0; }
+    }
+    // Long out of work, it sits, then lies over on its side (whimsy.js says when).
+    if (a.rest || a.down > 0.01) {
+      a.down += (a.rest - a.down) * Math.min(1, dt * 2.5);
+      const lie = clamp(a.down - 1, 0, 1);
+      squash *= 1 - 0.26 * Math.min(1, a.down) * (1 - lie);
+      roll += lie * 1.5;
+      y += lie * 0.08 * view.unitScale;
+      legGoal = armGoal = 0;
     }
 
     // Taking a hit: a flash and a stagger away from whoever landed it.
