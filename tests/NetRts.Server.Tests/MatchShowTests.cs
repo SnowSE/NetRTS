@@ -212,6 +212,72 @@ public partial class MatchShowTests
     }
 
     [Fact]
+    public void Hats_are_tipped_once_a_meeting_and_flies_and_caps_go_to_whoever_earned_them()
+    {
+        var r = Node("""
+            const THREE = await import('three');
+            const { updateWhimsy } = await load('3d/whimsy.js');
+            let clock = 0;
+            const heard = [];
+            const view = {
+              scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), badger: true, vision: null, lag: 0, unitScale: 1, farScale: 1, buildingScale: 1,
+              units: new Map(), buildings: new Map(), formics: new Set(), hotspots: [],
+              terrain: { groundAt: () => 0, heightAt: () => 0 }, mood: { windows: 0 }, visibleTo: () => true,
+              now: () => clock, unitDef: (u) => ({ height: 0.5, vehicle: u.type === 'Trebuchet' }), hotspot: () => null, later: (fn) => fn(),
+              ground: (x, z) => ({ x, y: 0, z }), sound: (kind) => heard.push(kind),
+            };
+            const step = (tick, units, buildings = []) => {
+              for (const u of units) {
+                const a = view.units.get(u.id) ?? { id: u.id, scale: 1, yaw: 0, rest: 0, down: 0, bornT: -Infinity };
+                a.u = u; a.pos = { x: u.x, z: u.y };
+                view.units.set(u.id, a);
+              }
+              clock = tick * 100;
+              view.state = { tick, maxTicks: 1800, units, buildings };
+              updateWhimsy(view, clock, 0.1);
+              return view.whimsy;
+            };
+            const unit = (id, owner, type, x, y, more = {}) => ({ id, owner, type, x, y, activity: 'Moving', ...more });
+            const out = {};
+
+            // Two scouts pass, stay near, part, and pass again; two more meet with swords out.
+            const pass = (x1, x2, more) => [unit(1, 0, 'Scout', x1, 10), unit(2, 1, 'Scout', x2, 10), unit(3, 0, 'Scout', 40, 40, more), unit(4, 1, 'Scout', 41, 40, more)];
+            const fighting = { activity: 'Attacking' };
+            step(100, pass(10, 20, fighting));
+            out.met = step(101, pass(10, 11, fighting)).tips.map((t) => t.id).sort();
+            out.stillNear = step(102, pass(10, 11, fighting)).tips.length;
+            step(103, pass(10, 16, fighting));
+            out.again = step(104, pass(10, 11, fighting)).tips.length;
+
+            // A Compost Heap falls with an enemy at it, and another with nobody there.
+            const heaps = [{ id: 50, owner: 0, type: 'Farm', x: 30, y: 30 }, { id: 51, owner: 0, type: 'Farm', x: 60, y: 60 }];
+            const raider = [unit(7, 1, 'Soldier', 31, 30, fighting), unit(8, 0, 'Soldier', 31, 31, fighting)];
+            step(200, raider, heaps);
+            out.flies = step(201, raider, []).swarms.map((x) => x.id);
+
+            // Two come back in caps; one side has a Command Center again when the caps come off, the other doesn't.
+            const hq = [{ id: 60, owner: 2, type: 'CommandCenter', x: 70, y: 70 }];
+            const back = (effects) => [unit(9, 2, 'Soldier', 72, 70, { effects }), unit(10, 3, 'Soldier', 90, 90, { effects })];
+            out.capped = [...step(300, back(['alumni']), hq).capped.keys()];
+            out.tossed = step(301, back([]), hq).tosses.length;
+
+            // Four hundred fall, one at a time: about one in a hundred cries out, and never a Snow Mobile.
+            for (let i = 0; i < 400; i++) { step(400 + 2 * i, [unit(1000 + i, 0, 'Soldier', 5, 5), unit(3000 + i, 0, 'Trebuchet', 6, 6)]); step(401 + 2 * i, []); }
+            out.cries = heard.filter((k) => k === 'wail').length;
+            console.log(JSON.stringify(out));
+            """);
+
+        int[] Ints(string name) => [.. r.GetProperty(name).EnumerateArray().Select(x => x.GetInt32())];
+        Assert.Equal([1, 2], Ints("met"));                           // the two that passed, not the two fighting
+        Assert.Equal(2, r.GetProperty("stillNear").GetInt32());      // near for another tick: no second tip
+        Assert.Equal(4, r.GetProperty("again").GetInt32());          // parted and met again: one more each
+        Assert.Equal([7], Ints("flies"));                            // the enemy at the heap, not its owner's own soldier
+        Assert.Equal([9, 10], Ints("capped"));
+        Assert.Equal(1, r.GetProperty("tossed").GetInt32());         // only where the stand held
+        Assert.InRange(r.GetProperty("cries").GetInt32(), 1, 12);
+    }
+
+    [Fact]
     public void A_clip_is_named_for_its_match_and_tick()
     {
         var r = Node("""
