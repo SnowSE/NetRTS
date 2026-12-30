@@ -336,7 +336,7 @@ function exploitCards({ dur, start }) {
 }
 
 function scheduleCard({ dur }) {
-  const dates = ['Oct 22', 'Nov 5', 'Nov 19', 'Dec 3', 'Jan 14', 'Jan 28', 'Feb 11', 'Feb 25', 'Mar 11', 'Mar 25', 'Apr 8', 'Apr 22'];
+  const dates = ['Jan 14', 'Jan 28', 'Feb 11', 'Feb 25', 'Mar 11', 'Mar 25', 'Apr 8', 'Apr 22'];
   return {
     dur,
     render(t) {
@@ -346,7 +346,7 @@ function scheduleCard({ dur }) {
       const f = eOut(prog(t, 1.6, 2.1)), g = eOut(prog(t, 2.4, 2.9));
       ui.innerHTML = `<div class="bg"></div>
         <div style="position:absolute;left:150px;top:110px;opacity:${h}"><div class="kicker">Competition rounds · every other week</div>
-          <div style="font:700 100px/1 var(--head);margin-top:16px">First brawl: <span class="orange">Oct 22</span></div></div>
+          <div style="font:700 100px/1 var(--head);margin-top:16px">Next brawl: <span class="orange">Jan 14</span></div></div>
         <div class="dates" style="position:absolute;left:150px;right:150px;top:340px">${cells}</div>
         <div style="position:absolute;left:150px;right:150px;top:560px;display:flex;gap:30px;opacity:${f};transform:translateY(${(1 - f) * 30}px)">
           <div class="chip">🍕 Pizza at the first round each semester</div><div class="chip">🎧 In person, or remote on Discord</div></div>
@@ -369,7 +369,7 @@ function endCard({ dur }) {
           <div style="font:700 150px/1 var(--head);letter-spacing:-0.03em;margin-top:12px">BADGER <span class="orange">BRAWL</span></div></div>
         <div style="position:absolute;left:0;right:0;top:700px;text-align:center;opacity:${q}">
           <div class="codeword" style="font-size:46px;color:var(--sky)">github.com/SnowSE/NetRTS</div>
-          <div class="codeword" style="font-size:34px;color:#b8c7d8;margin-top:16px">NetRTS.snowse.io · first brawl Oct 22</div>
+          <div class="codeword" style="font-size:34px;color:#b8c7d8;margin-top:16px">NetRTS.snowse.io · next brawl Jan 14</div>
           <div style="font:600 30px var(--head);color:var(--orange);margin-top:30px;letter-spacing:0.3em">GO BADGERS</div></div></div>`;
     },
   };
@@ -593,9 +593,10 @@ const fogShot = (dur, caption) => shot2d({
   caption,
 });
 
-const ringShot = (dur, caption) => shot2d({
-  dur, match: RING, tick: (u) => lerp(420, 520, u),
-  view: (u) => ({ zoom: lerp(1, 2.2, eIO(u)), cx: lerp(60, 66, u), cy: lerp(60, 26, u) }),
+/** Sixteen bots in one valley: a long descent over the whole field, in the game's own view. */
+const ringShot = (dur, caption) => shot3d({
+  dur, match: RING, tick: (u) => lerp(262, 318, u),
+  cam: (u) => { const e = eIO(u); return { ...orbit(lerp(60, 58, e), lerp(58, 50, e), lerp(78, 19, e), lerp(50, 8.5, e), lerp(20, 78, e), 0.5), fov: lerp(36, 42, e) }; },
   caption,
 });
 
@@ -675,7 +676,7 @@ function buildShort() {
     render(t) {
       endCard({ dur }).render(t);
       const p = eOut(prog(t, 0.8, 1.3));
-      ui.insertAdjacentHTML('beforeend', `<div style="position:absolute;left:0;right:0;top:130px;text-align:center;opacity:${p * (1 - prog(t, dur - 0.6, dur))};font:600 38px var(--head);color:#b8c7d8">Rounds every other week from Oct 22 · pizza at the first one 🍕</div>`);
+      ui.insertAdjacentHTML('beforeend', `<div style="position:absolute;left:0;right:0;top:130px;text-align:center;opacity:${p * (1 - prog(t, dur - 0.6, dur))};font:600 38px var(--head);color:#b8c7d8">Rounds every other week from Jan 14 · pizza at the first one 🍕</div>`);
     },
   }), 3.5);
   return { scenes: S, duration: at };

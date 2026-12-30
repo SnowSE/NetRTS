@@ -8,10 +8,14 @@
     { "imports": { "three": "/src/NetRts.Server/wwwroot/vendor/three/three.module.min.js", "three/addons/": "/src/NetRts.Server/wwwroot/vendor/three/addons/" } }
   </script>
   <style>
+    /* Barlow Semi Condensed (OFL), for machines without Bahnschrift. */
+    @font-face { font-family: "Barlow Semi Condensed"; font-weight: 400 500; src: url("fonts/BarlowSemiCondensed-Medium.ttf"); }
+    @font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; src: url("fonts/BarlowSemiCondensed-SemiBold.ttf"); }
+    @font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; src: url("fonts/BarlowSemiCondensed-Bold.ttf"); }
     :root {
       --night: #050a12; --blue: #0055a5; --sky: #7cc0ff; --orange: #f08a3c; --ink: #e6eef7; --muted: #8fa3bb;
       --code: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
-      --head: "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+      --head: "Bahnschrift", "DIN Alternate", "Barlow Semi Condensed", "Segoe UI", sans-serif;
     }
     html, body { margin: 0; background: #000; overflow: hidden; }
     body { display: grid; place-items: center; height: 100vh; }

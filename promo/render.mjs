@@ -10,8 +10,8 @@ const WORKERS = +(process.argv[4] ?? 3);
 mkdirSync('out/tmp', { recursive: true });
 
 const browser = await chromium.launch({
-  executablePath: `${process.env.LOCALAPPDATA}/ms-playwright/chromium-1217/chrome-win64/chrome.exe`,
-  args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'],
+  executablePath: process.env.CHROME ?? (process.platform === 'win32' ? `${process.env.LOCALAPPDATA}/ms-playwright/chromium-1217/chrome-win64/chrome.exe` : '/usr/bin/google-chrome'),
+  args: [...(process.platform === 'win32' ? ['--use-angle=d3d11'] : ['--use-angle=vulkan', '--enable-features=Vulkan']), '--enable-gpu', '--ignore-gpu-blocklist'],
 });
 
 const run = (args) => new Promise((resolve, reject) => {
