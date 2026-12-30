@@ -10,7 +10,8 @@ public sealed class NetRtsOptions
 
     /// <summary>
     /// The rule set new matches are played under, by name (<see cref="NetRts.Engine.GameRules.Named"/>):
-    /// "classic" (the default) or "spring-draft" for a test server. The pick-up game always plays classic.
+    /// "classic" or "spring-draft". appsettings.json sets "spring-draft"; a match can still ask for classic.
+    /// The pick-up game always plays classic.
     /// </summary>
     public string Rules { get; set; } = "classic";
 
