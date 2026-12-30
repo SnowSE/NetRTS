@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://youtu.be/1rjdamOnF88"><img src="src/NetRts.Server/wwwroot/images/trailer-poster.jpg" width="640" alt="Badger Brawl: the trailer. Blue and orange badgers fight at the foot of a red-brick clock tower."></a><br>
   <a href="https://youtu.be/1rjdamOnF88"><strong>▶ Watch the trailer</strong></a> <sub>· 0:30</sub><br>
-  <sub><a href="https://youtu.be/sVGlA3aRt90">Watch the longer introduction</a> · 2:00, on YouTube</sub>
+  <sub><a href="https://youtu.be/fEmnpiJ4BnE">Watch the longer introduction</a> · 2:00, on YouTube</sub>
 </p>
 
 **Badger Brawl is a real-time strategy game where nobody touches a mouse.** You write a program,

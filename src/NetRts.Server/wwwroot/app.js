@@ -241,7 +241,7 @@ function mountHome(root) {
           `Badger workers dig for grubs, move into the Suites at Academy Square, study Organic Chemistry and Code Review
           in the GRSC Makerspace, and march across the Sanpete Valley at a rival's Noyes Building. It runs on NetRTS
           ("Net R-T-S"), a Network Real-Time Strategy engine.`)}
-          <a href="https://youtu.be/sVGlA3aRt90" target="_blank" rel="noopener">Watch the longer introduction</a> · 2:00, on YouTube</p>
+          <a href="https://youtu.be/fEmnpiJ4BnE" target="_blank" rel="noopener">Watch the longer introduction</a> · 2:00, on YouTube</p>
       </div>
     </div>
 
