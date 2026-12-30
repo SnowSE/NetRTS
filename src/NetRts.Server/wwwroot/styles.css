@@ -1114,7 +1114,9 @@ pre.snippet {
 /* ---------- over the 3D view ----------
    The 3D view is dark whatever the page's theme, so what sits on it (the Block Bot cockpit's buttons, stats
    and cards) takes these tokens from .hud-dark. The site's own tokens turn dark there too, so shared pieces
-   (.map-controls buttons, .map3d-card, .overlay-msg) read right on the view. */
+   (.map-controls buttons, .map3d-card, .overlay-msg) read right on the view. --bg turns with --ink: a piece
+   drawn the other way round (the hover pop-up, a pressed choice: --ink behind, --bg for the words) would
+   otherwise be light on light in the light theme. */
 .hud-dark {
   --hud-bg: rgba(12, 17, 20, 0.84);
   --hud-bg-strong: rgba(12, 17, 20, 0.9);
@@ -1134,6 +1136,7 @@ pre.snippet {
   --hud-fighters: #ff8a7a;
   --hud-buildings: #c7b2f0;
   --ink: var(--hud-ink);
+  --bg: rgb(12, 17, 20);
   --muted: var(--hud-muted);
   --line: var(--hud-line);
   --panel: rgb(12, 17, 20);
